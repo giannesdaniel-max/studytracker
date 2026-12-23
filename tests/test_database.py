@@ -131,7 +131,7 @@ def test_legacy_greek_database_migrates(tmp_path: Path) -> None:
     db = Database(path)
     course = db.list_courses()[0]
     session = db.list_sessions()[0]
-    assert course.status == "Not passed yet"
+    assert course.status == "Retake"
     assert session.exam_period == "Winter"
     db.close()
 
@@ -187,7 +187,7 @@ def test_english_legacy_status_migrates_without_losing_rows(tmp_path: Path) -> N
     courses = {course.name: course for course in db.list_courses()}
     assert set(courses) == {"Thermodynamics", "Physical Separations", "Organic Chemistry"}
     assert courses["Thermodynamics"].status == "Not passed yet"
-    assert courses["Organic Chemistry"].status == "Not passed yet"
+    assert courses["Organic Chemistry"].status == "Retake"
     assert courses["Physical Separations"].status == "Passed"
     assert len(db.list_sessions()) == 2
     rewards = db.list_reward_rows()
@@ -223,3 +223,93 @@ def test_course_pass_and_target_fields(db: Database) -> None:
     assert updated.status == "Passed"
     assert updated.target_period is None
     assert updated.passed_period == "Winter"
+
+
+def test_retake_status_keeps_failed_and_target_sittings(db: Database) -> None:
+    course = db.add_course(
+        "Organic Chemistry",
+        "#3B628F",
+        "Retake",
+        failed_period="Spring",
+        failed_year=2026,
+        target_period="Winter",
+        target_year=2027,
+    )
+    db.add_session(course.id, "Spring", 2026, "2026-05-12", "09:00", "12:00", 3, "NMR")
+    db.add_session(course.id, "Winter", 2026, "2026-10-08", "10:00", "13:00", 4, "SN1")
+    assert course.status == "Retake"
+    assert course.failed_period == "Spring"
+    assert course.failed_year == 2026
+    assert course.target_period == "Winter"
+    assert course.target_year == 2027
+    history = {(row["exam_period"], row["exam_year"]) for row in db.course_period_history(course.id)}
+    assert history == {("Spring", 2026), ("Winter", 2026)}
+    assert (
+        course.standing_label()
+        == "Retake · Spring 2026 · Target Winter 2027"
+    )
+
+
+def test_pr5_pass_status_database_keeps_passed_and_not_passed(tmp_path: Path) -> None:
+    path = tmp_path / "pr5.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE courses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            color_hex TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('Not passed yet', 'Passed')),
+            passed_period TEXT,
+            passed_year INTEGER,
+            passed_date TEXT,
+            target_period TEXT,
+            target_year INTEGER,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+            exam_period TEXT NOT NULL CHECK (exam_period IN ('Winter', 'Spring', 'September')),
+            exam_year INTEGER NOT NULL,
+            study_date TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            duration_hours REAL NOT NULL,
+            difficulty INTEGER NOT NULL CHECK (difficulty BETWEEN 1 AND 4),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE rewards (
+            reward_key TEXT PRIMARY KEY,
+            unlocked_at TEXT,
+            progress REAL NOT NULL DEFAULT 0
+        );
+        INSERT INTO courses (
+            id, name, color_hex, status, passed_period, passed_year, passed_date,
+            target_period, target_year, created_at
+        ) VALUES
+            (1, 'Thermodynamics', '#8F3D4C', 'Not passed yet', NULL, NULL, NULL, 'Winter', 2027, '2026-01-01 00:00:00'),
+            (2, 'Physical Separations', '#724D82', 'Passed', 'September', 2026, '2026-09-12', NULL, NULL, '2026-01-01 00:00:00');
+        INSERT INTO sessions (
+            course_id, exam_period, exam_year, study_date, start_time, end_time,
+            duration_hours, difficulty, notes, created_at
+        ) VALUES (1, 'Winter', 2026, '2026-10-06', '09:00', '11:00', 2.0, 3, 'Rankine', '2026-10-06 09:00:00');
+        INSERT INTO rewards (reward_key, unlocked_at, progress)
+        VALUES ('hours_total_10', '2026-12-01 10:00:00', 12.0);
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    db = Database(path)
+    courses = {course.name: course for course in db.list_courses()}
+    assert courses["Thermodynamics"].status == "Not passed yet"
+    assert courses["Thermodynamics"].target_period == "Winter"
+    assert courses["Thermodynamics"].target_year == 2027
+    assert courses["Physical Separations"].status == "Passed"
+    assert courses["Physical Separations"].passed_period == "September"
+    assert courses["Physical Separations"].passed_year == 2026
+    assert len(db.list_sessions()) == 1
+    assert db.list_reward_rows()["hours_total_10"]["unlocked_at"] == "2026-12-01 10:00:00"
+    db.close()

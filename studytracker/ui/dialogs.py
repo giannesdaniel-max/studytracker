@@ -30,12 +30,14 @@ from PySide6.QtWidgets import (
 from studytracker.constants import (
     COURSE_PALETTE,
     COURSE_STATUS_PASSED,
+    COURSE_STATUS_RETAKE,
     COURSE_STATUSES,
     DEFAULT_COURSE_STATUS,
     DEFAULT_EXAM_PERIOD,
     DIFFICULTY_LABELS,
     EXAM_PERIODS,
     is_course_passed,
+    is_course_retake,
     next_palette_color,
     normalize_course_status,
     normalize_exam_period,
@@ -79,12 +81,14 @@ class CourseDialog(QDialog):
         passed_date: str | None = None,
         target_period: str | None = None,
         target_year: int | None = None,
+        failed_period: str | None = None,
+        failed_year: int | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
-        self.setMinimumSize(520, 560)
-        self.resize(520, 580)
+        self.setMinimumSize(520, 600)
+        self.resize(520, 620)
         initial = color or next_palette_color(used_colors)
         try:
             self._color = normalize_hex_color(initial)
@@ -158,6 +162,30 @@ class CourseDialog(QDialog):
         target_row.addWidget(self.target_year_spin)
         target_form.addRow("Target sitting", target_row)
         layout.addWidget(self.target_box)
+
+        self.failed_box = QWidget()
+        failed_form = QFormLayout(self.failed_box)
+        failed_form.setContentsMargins(0, 0, 0, 0)
+        failed_row = QHBoxLayout()
+        self.failed_period_combo = QComboBox()
+        self.failed_period_combo.addItem("Not recorded")
+        self.failed_period_combo.addItems(EXAM_PERIODS)
+        self.failed_year_spin = QSpinBox()
+        self.failed_year_spin.setRange(1990, 2100)
+        failed_period_value = normalize_exam_period(failed_period) if failed_period else None
+        if failed_period_value in EXAM_PERIODS:
+            self.failed_period_combo.setCurrentText(failed_period_value)
+            self.failed_year_spin.setValue(int(failed_year or default_year))
+        else:
+            self.failed_period_combo.setCurrentText("Not recorded")
+            self.failed_year_spin.setValue(int(failed_year or default_year))
+        self.failed_period_combo.currentTextChanged.connect(self._sync_failed_year)
+        failed_row.addWidget(self.failed_period_combo, 1)
+        failed_row.addWidget(self.failed_year_spin)
+        failed_form.addRow("Not passed in", failed_row)
+        layout.addWidget(self.failed_box)
+        self._sync_failed_year(self.failed_period_combo.currentText())
+
         self.status_combo.currentTextChanged.connect(self._sync_status_fields)
         self._sync_status_fields(self.status_combo.currentText())
 
@@ -219,10 +247,15 @@ class CourseDialog(QDialog):
         for button in self._color_buttons:
             button.set_selected(button.color().upper() == selected)
 
+    def _sync_failed_year(self, period: str) -> None:
+        self.failed_year_spin.setEnabled(period in EXAM_PERIODS)
+
     def _sync_status_fields(self, status: str) -> None:
         passed = is_course_passed(status)
+        retake = is_course_retake(status)
         self.passed_box.setVisible(passed)
         self.target_box.setVisible(not passed)
+        self.failed_box.setVisible(retake)
 
     def values(self) -> dict:
         status = normalize_course_status(self.status_combo.currentText())
@@ -235,6 +268,8 @@ class CourseDialog(QDialog):
             "passed_date": None,
             "target_period": None,
             "target_year": None,
+            "failed_period": None,
+            "failed_year": None,
         }
         if status == COURSE_STATUS_PASSED:
             payload["passed_period"] = self.passed_period_combo.currentText()
@@ -245,6 +280,11 @@ class CourseDialog(QDialog):
         else:
             payload["target_period"] = self.target_period_combo.currentText()
             payload["target_year"] = int(self.target_year_spin.value())
+        if status == COURSE_STATUS_RETAKE:
+            failed = self.failed_period_combo.currentText()
+            if failed in EXAM_PERIODS:
+                payload["failed_period"] = failed
+                payload["failed_year"] = int(self.failed_year_spin.value())
         return payload
 
 
@@ -412,6 +452,8 @@ class SessionDialog(QDialog):
                 passed_date=payload["passed_date"],
                 target_period=payload["target_period"],
                 target_year=payload["target_year"],
+                failed_period=payload["failed_period"],
+                failed_year=payload["failed_year"],
             )
         except DatabaseError as exc:
             QMessageBox.warning(self, "Course", str(exc))

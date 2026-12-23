@@ -128,14 +128,18 @@ def test_edit_course_dialog_prefills_name_and_custom_colour(qapp) -> None:
         status="Retake",
         target_period="Winter",
         target_year=2027,
+        failed_period="Spring",
+        failed_year=2026,
     )
     assert dialog.windowTitle() == "Edit course"
     payload = dialog.values()
     assert payload["name"] == "Organic Chemistry"
     assert payload["color"] == "#C0FFEE"
-    assert payload["status"] == "Not passed yet"
+    assert payload["status"] == "Retake"
     assert payload["target_period"] == "Winter"
     assert payload["target_year"] == 2027
+    assert payload["failed_period"] == "Spring"
+    assert payload["failed_year"] == 2026
     dialog.close()
 
 

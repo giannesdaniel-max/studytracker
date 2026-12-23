@@ -23,8 +23,10 @@ from studytracker.constants import (
     FILTER_ALL,
     FILTER_NOT_PASSED,
     FILTER_PASSED,
+    FILTER_RETAKE,
     is_all_periods,
     is_course_passed,
+    is_course_retake,
 )
 from studytracker.database import Database, DatabaseError
 from studytracker.models import format_course_standing
@@ -52,6 +54,8 @@ def _apply_course_dialog(db: Database, course_id: int | None, payload: dict):
         passed_date=payload["passed_date"],
         target_period=payload["target_period"],
         target_year=payload["target_year"],
+        failed_period=payload["failed_period"],
+        failed_year=payload["failed_year"],
     )
     if course_id is None:
         return db.add_course(payload["name"], payload["color"], payload["status"], **fields)
@@ -143,7 +147,9 @@ class CoursesScreen(QWidget):
         for course in self.db.list_courses():
             if selected == FILTER_PASSED and not is_course_passed(course.status):
                 continue
-            if selected == FILTER_NOT_PASSED and is_course_passed(course.status):
+            if selected == FILTER_NOT_PASSED and course.status != "Not passed yet":
+                continue
+            if selected == FILTER_RETAKE and not is_course_retake(course.status):
                 continue
             courses.append(course)
         self.table.clearContents()
@@ -262,6 +268,8 @@ class CoursesScreen(QWidget):
             passed_date=course.passed_date,
             target_period=course.target_period,
             target_year=course.target_year,
+            failed_period=course.failed_period,
+            failed_year=course.failed_year,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -472,6 +480,8 @@ class CourseDetailScreen(QWidget):
             passed_date=course.passed_date,
             target_period=course.target_period,
             target_year=course.target_year,
+            failed_period=course.failed_period,
+            failed_year=course.failed_year,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
