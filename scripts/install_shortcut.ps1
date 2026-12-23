@@ -56,7 +56,7 @@ function New-StudyTrackerShortcut {
     $Shortcut.Arguments = "-m studytracker"
     $Shortcut.WorkingDirectory = $RepoRoot
     $Shortcut.IconLocation = "$IconPath,0"
-    $Shortcut.Description = "StudyTracker — Academic study ledger"
+    $Shortcut.Description = "StudyTracker - Academic study ledger"
     $Shortcut.WindowStyle = 1
     $Shortcut.Save()
 }
@@ -79,4 +79,4 @@ if ($Desktop) {
 
 Write-Host ""
 Write-Host "StudyTracker will start with pythonw.exe, so no console window appears."
-Write-Host "Next: Open Start, search StudyTracker, right-click → Pin to taskbar"
+Write-Host "Next: Open Start, search StudyTracker, right-click -> Pin to taskbar"

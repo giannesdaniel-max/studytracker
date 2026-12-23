@@ -66,11 +66,19 @@ class CoursesScreen(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(0, 48)
+        self.table.setColumnWidth(5, 128)
         self.table.cellDoubleClicked.connect(self._open_row)
         root.addWidget(self.table, 1)
 
-        hint = muted_label("Double-click a course to open its history page.")
+        hint = muted_label("Double-click a course to open its history page. Use Edit to change the name or colour.")
         root.addWidget(hint)
 
     def set_context(self, period: str, year: int | None) -> None:
@@ -84,8 +92,12 @@ class CoursesScreen(QWidget):
         for row, course in enumerate(courses):
             swatch_host = QWidget()
             swatch_layout = QHBoxLayout(swatch_host)
-            swatch_layout.setContentsMargins(8, 4, 8, 4)
-            swatch_layout.addWidget(ColorSwatch(course.color_hex, 16))
+            swatch_layout.setContentsMargins(10, 4, 10, 4)
+            swatch = ColorSwatch(course.color_hex, 16)
+            swatch.setCursor(Qt.CursorShape.PointingHandCursor)
+            swatch.setToolTip("Edit course colour")
+            swatch.clicked.connect(lambda cid=course.id: self._edit_course(cid))
+            swatch_layout.addWidget(swatch)
             swatch_layout.addStretch()
             self.table.setCellWidget(row, 0, swatch_host)
 
@@ -103,12 +115,20 @@ class CoursesScreen(QWidget):
             self.table.setItem(row, 3, QTableWidgetItem(format_hours(period_hours)))
             self.table.setItem(row, 4, QTableWidgetItem(format_hours(lifetime)))
 
+            actions = QWidget()
+            action_layout = QHBoxLayout(actions)
+            action_layout.setContentsMargins(4, 2, 4, 2)
+            action_layout.setSpacing(2)
             open_btn = ghost_button("Open")
+            edit_btn = ghost_button("Edit")
             open_btn.clicked.connect(lambda _=False, cid=course.id: self.courseOpened.emit(cid))
-            self.table.setCellWidget(row, 5, open_btn)
+            edit_btn.clicked.connect(lambda _=False, cid=course.id: self._edit_course(cid))
+            action_layout.addWidget(open_btn)
+            action_layout.addWidget(edit_btn)
+            self.table.setCellWidget(row, 5, actions)
             self.table.setRowHeight(row, 40)
-        self.table.resizeColumnsToContents()
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(0, 48)
+        self.table.setColumnWidth(5, 128)
 
     def _open_row(self, row: int, _column: int) -> None:
         item = self.table.item(row, 1)
@@ -116,12 +136,35 @@ class CoursesScreen(QWidget):
             self.courseOpened.emit(int(item.data(Qt.ItemDataRole.UserRole)))
 
     def _add_course(self) -> None:
-        dialog = CourseDialog(self)
+        used = [course.color_hex for course in self.db.list_courses()]
+        dialog = CourseDialog(self, used_colors=used)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         name, color, status = dialog.values()
         try:
             self.db.add_course(name, color, status)
+        except DatabaseError as exc:
+            QMessageBox.warning(self, "Course", str(exc))
+            return
+        self.refresh()
+        self.coursesChanged.emit()
+
+    def _edit_course(self, course_id: int) -> None:
+        course = self.db.get_course(course_id)
+        if course is None:
+            return
+        dialog = CourseDialog(
+            self,
+            title="Edit course",
+            name=course.name,
+            color=course.color_hex,
+            status=course.status,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        name, color, status = dialog.values()
+        try:
+            self.db.update_course(course.id, name=name, color_hex=color, status=status)
         except DatabaseError as exc:
             QMessageBox.warning(self, "Course", str(exc))
             return
@@ -156,6 +199,9 @@ class CourseDetailScreen(QWidget):
 
         header = QHBoxLayout()
         self.swatch = ColorSwatch("#3D7A5E", 22)
+        self.swatch.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.swatch.setToolTip("Edit course colour")
+        self.swatch.clicked.connect(self._edit_course)
         header.addWidget(self.swatch)
         titles = QVBoxLayout()
         self.title = section_title("Course")
@@ -168,6 +214,9 @@ class CourseDetailScreen(QWidget):
         self.status_combo.addItems(COURSE_STATUSES)
         self.status_combo.currentTextChanged.connect(self._status_changed)
         header.addWidget(self.status_combo)
+        self.edit_course_btn = ghost_button("Edit course")
+        self.edit_course_btn.clicked.connect(self._edit_course)
+        header.addWidget(self.edit_course_btn)
         self.delete_course_btn = danger_button("Delete course")
         self.delete_course_btn.clicked.connect(self._delete_course)
         header.addWidget(self.delete_course_btn)
@@ -304,6 +353,30 @@ class CourseDetailScreen(QWidget):
         except DatabaseError as exc:
             QMessageBox.warning(self, "Course", str(exc))
             return
+        self.courseChanged.emit()
+
+    def _edit_course(self) -> None:
+        if self.course_id is None:
+            return
+        course = self.db.get_course(self.course_id)
+        if course is None:
+            return
+        dialog = CourseDialog(
+            self,
+            title="Edit course",
+            name=course.name,
+            color=course.color_hex,
+            status=course.status,
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        name, color, status = dialog.values()
+        try:
+            self.db.update_course(course.id, name=name, color_hex=color, status=status)
+        except DatabaseError as exc:
+            QMessageBox.warning(self, "Course", str(exc))
+            return
+        self.refresh()
         self.courseChanged.emit()
 
     def _delete_course(self) -> None:

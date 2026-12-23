@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
+
 EXAM_PERIODS = ("Winter", "Spring", "September")
 EXAM_PERIOD_FILTERS = ("All",) + EXAM_PERIODS
 FILTER_ALL = "All"
@@ -41,18 +44,38 @@ DIFFICULTY_FACTORS = {
 # Shade levels based on daily weighted effort.
 SHADE_THRESHOLDS = (2.0, 4.5, 7.5)
 
+# Classic academic colours calibrated for the charcoal theme and the
+# four-level weighted-effort heatmap ramp. Original eight swatches are kept
+# so existing course records retain their named colours.
 COURSE_PALETTE = (
     ("Forest Pine", "#3D7A5E"),
-    ("Burgundy", "#8F3D4C"),
-    ("Prussian Blue", "#3B628F"),
-    ("Ochre", "#B0883E"),
-    ("Plum", "#724D82"),
-    ("Deep Teal", "#3B7D82"),
-    ("Terracotta", "#A65B3E"),
+    ("Moss", "#627F2E"),
     ("Olive Slate", "#6D7A45"),
+    ("Sage", "#8AAA70"),
+    ("Verdigris", "#2F9A84"),
+    ("Deep Teal", "#3B7D82"),
+    ("Petrol", "#245E70"),
+    ("Cerulean", "#2F86A8"),
+    ("Prussian Blue", "#3B628F"),
+    ("Cadet", "#7A9BB4"),
+    ("Slate", "#5C6C7A"),
+    ("Indigo", "#4A58A4"),
+    ("Wisteria", "#8A72B0"),
+    ("Plum", "#724D82"),
+    ("Mulberry", "#9A4C78"),
+    ("Warm Rose", "#C47888"),
+    ("Crimson", "#C24A62"),
+    ("Burgundy", "#8F3D4C"),
+    ("Rust", "#9A3C2C"),
+    ("Terracotta", "#A65B3E"),
+    ("Copper", "#C06E34"),
+    ("Bronze", "#8A6230"),
+    ("Ochre", "#B0883E"),
+    ("Amber", "#CDB25A"),
 )
 
 PALETTE_HEX = tuple(color for _, color in COURSE_PALETTE)
+HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 WEEKDAY_LABELS_SHORT = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
 WEEKDAY_LABELS_FULL = (
@@ -155,3 +178,21 @@ def normalize_course_status(value: str | None) -> str:
 
 def is_all_periods(value: str | None) -> bool:
     return value in (None, "", FILTER_ALL, LEGACY_FILTER_ALL)
+
+
+def normalize_hex_color(value: str | None) -> str:
+    """Return an uppercase #RRGGBB colour, or raise ValueError."""
+    text = (value or "").strip()
+    if not HEX_COLOR_RE.fullmatch(text):
+        raise ValueError("Colour must be a hexadecimal code in the form #RRGGBB.")
+    return text.upper()
+
+
+def next_palette_color(used_colors: Iterable[str] | None = None) -> str:
+    """Pick the first unused palette colour, then cycle by course count."""
+    used_list = [str(color).strip().upper() for color in (used_colors or []) if color]
+    used = set(used_list)
+    for color in PALETTE_HEX:
+        if color.upper() not in used:
+            return color
+    return PALETTE_HEX[len(used_list) % len(PALETTE_HEX)]

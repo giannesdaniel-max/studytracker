@@ -10,6 +10,7 @@ The application is a local desktop program in Python (PySide6 + SQLite). All int
 - Split colours when more than one course is studied on the same day
 - Day breakdown with study-day numbering, editing, and backdated entry
 - Courses with history by sitting (`Winter`, `Spring`, `September`) and retake memory
+- Twenty-four academic course colours, a custom `#RRGGBB` picker, and editing of an existing course name or colour
 - Progress distinctions with seals and progress lines
 - JSON/CSV export, backup import, and a manual SQLite copy
 
@@ -40,6 +41,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install_shortcut.ps1
 Add `-Desktop` if you also want a Desktop shortcut. The installer uses `pythonw.exe`, so StudyTracker opens without a console window.
 
 2. Open Start, search `StudyTracker`, right-click the result, and choose **Pin to taskbar**.
+
+The installer script uses plain ASCII so Windows PowerShell 5.1 can parse it.
 
 StudyTracker then launches from the Taskbar under its own academic icon.
 
