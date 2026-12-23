@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,6 +65,14 @@ def main() -> None:
     app.processEvents()
     grab(window, out / "02-courses.png")
 
+    window.resize(1440, 1280)
+    window.show_page("Plan")
+    window.plan.set_today(date(2026, 12, 23))
+    window.plan.refresh()
+    app.processEvents()
+    grab(window, out / "02b-plan.png")
+    window.resize(1440, 960)
+
     organic = db.get_course_by_name("Organic Chemistry")
     assert organic is not None
     window.open_course(organic.id)
@@ -86,7 +95,8 @@ def main() -> None:
 
     used = [course.color_hex for course in db.list_courses()]
     course_dialog = CourseDialog(window, used_colors=used)
-    course_dialog.resize(520, 580)
+    course_dialog.adjustSize()
+    course_dialog.resize(max(course_dialog.width(), 520), course_dialog.height())
     course_dialog.show()
     app.processEvents()
     grab(course_dialog, out / "05-course-colours.png")
@@ -105,8 +115,10 @@ def main() -> None:
         target_year=organic.target_year,
         failed_period=organic.failed_period,
         failed_year=organic.failed_year,
+        semester=organic.semester,
     )
-    edit_dialog.resize(520, 620)
+    edit_dialog.adjustSize()
+    edit_dialog.resize(max(edit_dialog.width(), 520), edit_dialog.height())
     edit_dialog.show()
     app.processEvents()
     grab(edit_dialog, out / "06-edit-course.png")

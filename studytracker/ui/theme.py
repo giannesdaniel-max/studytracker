@@ -167,6 +167,18 @@ def build_stylesheet(family: str) -> str:
         font-size: 12px;
         font-style: italic;
     }}
+    QLabel#PlanGroupTitle {{
+        color: {COLOR_PARCHMENT};
+        font-size: 14px;
+        font-weight: 700;
+    }}
+    QLabel#PlanGroupTitle[tone="negative"] {{
+        color: {COLOR_NEGATIVE};
+    }}
+    QScrollArea {{
+        background-color: transparent;
+        border: none;
+    }}
     QLabel#CourseName {{
         font-size: 14px;
         font-weight: 700;

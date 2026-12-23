@@ -313,3 +313,85 @@ def test_pr5_pass_status_database_keeps_passed_and_not_passed(tmp_path: Path) ->
     assert len(db.list_sessions()) == 1
     assert db.list_reward_rows()["hours_total_10"]["unlocked_at"] == "2026-12-01 10:00:00"
     db.close()
+
+
+def test_semester_roundtrip_and_validation(db: Database) -> None:
+    course = db.add_course("Thermodynamics", "#8F3D4C", semester=4)
+    assert course.semester == 4
+    updated = db.update_course(course.id, semester=5)
+    assert updated.semester == 5
+    cleared = db.update_course(course.id, semester=None)
+    assert cleared.semester is None
+    with pytest.raises(DatabaseError):
+        db.add_course("Bad Semester", "#3B628F", semester=11)
+    with pytest.raises(DatabaseError):
+        db.update_course(course.id, semester=0)
+
+
+def test_semester_column_migrates_without_losing_rows(tmp_path: Path) -> None:
+    path = tmp_path / "pre-semester.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE courses (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            color_hex TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('Not passed yet', 'Passed', 'Retake')),
+            passed_period TEXT,
+            passed_year INTEGER,
+            passed_date TEXT,
+            target_period TEXT,
+            target_year INTEGER,
+            failed_period TEXT,
+            failed_year INTEGER,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+            exam_period TEXT NOT NULL CHECK (exam_period IN ('Winter', 'Spring', 'September')),
+            exam_year INTEGER NOT NULL,
+            study_date TEXT NOT NULL,
+            start_time TEXT NOT NULL,
+            end_time TEXT NOT NULL,
+            duration_hours REAL NOT NULL,
+            difficulty INTEGER NOT NULL CHECK (difficulty BETWEEN 1 AND 4),
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE rewards (
+            reward_key TEXT PRIMARY KEY,
+            unlocked_at TEXT,
+            progress REAL NOT NULL DEFAULT 0
+        );
+        INSERT INTO courses (
+            id, name, color_hex, status, passed_period, passed_year, passed_date,
+            target_period, target_year, failed_period, failed_year, created_at
+        ) VALUES
+            (1, 'Thermodynamics', '#8F3D4C', 'Not passed yet', NULL, NULL, NULL, 'Winter', 2027, NULL, NULL, '2026-01-01 00:00:00'),
+            (2, 'Physical Separations', '#724D82', 'Passed', 'September', 2026, '2026-09-12', NULL, NULL, NULL, NULL, '2026-01-01 00:00:00');
+        INSERT INTO sessions (
+            course_id, exam_period, exam_year, study_date, start_time, end_time,
+            duration_hours, difficulty, notes, created_at
+        ) VALUES (1, 'Winter', 2026, '2026-10-06', '09:00', '11:00', 2.0, 3, 'Rankine', '2026-10-06 09:00:00');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    db = Database(path)
+    courses = {course.name: course for course in db.list_courses()}
+    assert courses["Thermodynamics"].semester is None
+    assert courses["Thermodynamics"].target_period == "Winter"
+    assert courses["Physical Separations"].status == "Passed"
+    assert courses["Physical Separations"].passed_period == "September"
+    assert len(db.list_sessions()) == 1
+    saved = db.update_course(courses["Thermodynamics"].id, semester=4)
+    assert saved.semester == 4
+    db.close()
+
+    reopened = Database(path)
+    assert reopened.get_course_by_name("Thermodynamics").semester == 4
+    reopened.close()
+

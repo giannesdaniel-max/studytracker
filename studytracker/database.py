@@ -21,6 +21,7 @@ from studytracker.constants import (
     normalize_course_status,
     normalize_exam_period,
     normalize_hex_color,
+    normalize_semester,
 )
 from studytracker.models import Course, Session
 from studytracker.paths import default_db_path
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS courses (
     target_year INTEGER,
     failed_period TEXT CHECK (failed_period IS NULL OR failed_period IN ('Winter', 'Spring', 'September')),
     failed_year INTEGER,
+    semester INTEGER CHECK (semester IS NULL OR (semester BETWEEN 1 AND 10)),
     created_at TEXT NOT NULL
 );
 
@@ -111,6 +113,7 @@ def _row_to_course(row: sqlite3.Row) -> Course:
         target_year=_optional_int(row["target_year"]) if "target_year" in keys else None,
         failed_period=failed_period,
         failed_year=_optional_int(row["failed_year"]) if "failed_year" in keys else None,
+        semester=_optional_int(row["semester"]) if "semester" in keys else None,
     )
 
 
@@ -145,6 +148,7 @@ class Database:
         self._conn.executescript(SCHEMA)
         self._migrate_legacy_locale()
         self._migrate_course_pass_status()
+        self._migrate_course_semester()
         self._conn.commit()
 
     def close(self) -> None:
@@ -231,6 +235,7 @@ class Database:
                 target_year INTEGER,
                 failed_period TEXT CHECK (failed_period IS NULL OR failed_period IN ('Winter', 'Spring', 'September')),
                 failed_year INTEGER,
+                semester INTEGER CHECK (semester IS NULL OR (semester BETWEEN 1 AND 10)),
                 created_at TEXT NOT NULL
             );
             CREATE TABLE sessions_en (
@@ -254,8 +259,8 @@ class Database:
                 """
                 INSERT INTO courses_en (
                     id, name, color_hex, status, passed_period, passed_year, passed_date,
-                    target_period, target_year, failed_period, failed_year, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    target_period, target_year, failed_period, failed_year, semester, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     row["id"],
@@ -269,6 +274,7 @@ class Database:
                     row["target_year"] if "target_year" in course_columns else None,
                     row["failed_period"] if "failed_period" in course_columns else None,
                     row["failed_year"] if "failed_year" in course_columns else None,
+                    row["semester"] if "semester" in course_columns else None,
                     row["created_at"],
                 ),
             )
@@ -333,6 +339,15 @@ class Database:
             "UPDATE courses SET status = 'Retake' WHERE status IN ('Retake', 'Επανεξέταση')"
         )
 
+    def _migrate_course_semester(self) -> None:
+        """Add a nullable semester column without rewriting existing course rows."""
+        columns = self._column_names("courses")
+        if "semester" not in columns:
+            self._conn.execute(
+                "ALTER TABLE courses ADD COLUMN semester INTEGER "
+                "CHECK (semester IS NULL OR (semester BETWEEN 1 AND 10))"
+            )
+
     def _rebuild_course_pass_schema(self) -> None:
         columns = self._column_names("courses")
         # PRAGMA foreign_keys is a no-op inside a transaction; commit first so
@@ -354,6 +369,7 @@ class Database:
                 target_year INTEGER,
                 failed_period TEXT CHECK (failed_period IS NULL OR failed_period IN ('Winter', 'Spring', 'September')),
                 failed_year INTEGER,
+                semester INTEGER CHECK (semester IS NULL OR (semester BETWEEN 1 AND 10)),
                 created_at TEXT NOT NULL
             )
             """
@@ -366,8 +382,8 @@ class Database:
                 """
                 INSERT INTO courses_pass (
                     id, name, color_hex, status, passed_period, passed_year, passed_date,
-                    target_period, target_year, failed_period, failed_year, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    target_period, target_year, failed_period, failed_year, semester, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     row["id"],
@@ -381,6 +397,7 @@ class Database:
                     None if passed else (row["target_year"] if "target_year" in columns else None),
                     (row["failed_period"] if "failed_period" in columns else None) if retake else None,
                     (row["failed_year"] if "failed_year" in columns else None) if retake else None,
+                    row["semester"] if "semester" in columns else None,
                     row["created_at"],
                 ),
             )
@@ -456,6 +473,12 @@ class Database:
                 raise DatabaseError("The unsuccessful sitting needs both a period and a year.")
         return None, None, None, period, year, failed, failed_year_value
 
+    def _validate_semester(self, value: Any) -> int | None:
+        try:
+            return normalize_semester(value)
+        except ValueError as exc:
+            raise DatabaseError("Semester must be an integer from 1 to 10.") from exc
+
     def _validate_session_fields(
         self,
         course_id: int,
@@ -511,10 +534,12 @@ class Database:
         target_year: int | None = None,
         failed_period: str | None = None,
         failed_year: int | None = None,
+        semester: int | None = None,
     ) -> Course:
         existing = self.list_courses()
         color = color_hex or next_palette_color(course.color_hex for course in existing)
         clean_name, color, status = self._validate_course_fields(name, color, status)
+        semester_value = self._validate_semester(semester)
         (
             passed_period,
             passed_year,
@@ -540,8 +565,8 @@ class Database:
                 """
                 INSERT INTO courses (
                     name, color_hex, status, passed_period, passed_year, passed_date,
-                    target_period, target_year, failed_period, failed_year, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    target_period, target_year, failed_period, failed_year, semester, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     clean_name,
@@ -554,6 +579,7 @@ class Database:
                     target_year,
                     failed_period,
                     failed_year,
+                    semester_value,
                     now_iso(),
                 ),
             )
@@ -578,6 +604,7 @@ class Database:
         target_year: Any = ...,
         failed_period: Any = ...,
         failed_year: Any = ...,
+        semester: Any = ...,
     ) -> Course:
         current = self.get_course(course_id)
         if current is None:
@@ -594,6 +621,7 @@ class Database:
         next_target_year = current.target_year if target_year is ... else target_year
         next_failed_period = current.failed_period if failed_period is ... else failed_period
         next_failed_year = current.failed_year if failed_year is ... else failed_year
+        next_semester = current.semester if semester is ... else self._validate_semester(semester)
         (
             next_passed_period,
             next_passed_year,
@@ -621,7 +649,8 @@ class Database:
                     name = ?, color_hex = ?, status = ?,
                     passed_period = ?, passed_year = ?, passed_date = ?,
                     target_period = ?, target_year = ?,
-                    failed_period = ?, failed_year = ?
+                    failed_period = ?, failed_year = ?,
+                    semester = ?
                 WHERE id = ?
                 """,
                 (
@@ -635,6 +664,7 @@ class Database:
                     next_target_year,
                     next_failed_period,
                     next_failed_year,
+                    next_semester,
                     course_id,
                 ),
             )
@@ -919,6 +949,7 @@ class Database:
                 target_year=course.get("target_year"),
                 failed_period=course.get("failed_period"),
                 failed_year=course.get("failed_year"),
+                semester=course.get("semester"),
             )
             if "id" in course:
                 id_map[int(course["id"])] = created.id

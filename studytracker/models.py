@@ -28,6 +28,7 @@ class Course:
     target_year: int | None = None
     failed_period: str | None = None
     failed_year: int | None = None
+    semester: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

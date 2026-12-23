@@ -25,7 +25,15 @@ def test_json_roundtrip(populated: Database, tmp_path: Path) -> None:
     assert len(restored.list_sessions()) == len(populated.list_sessions())
     names = {course.name for course in restored.list_courses()}
     assert "Organic Chemistry" in names
+    populated.update_course(populated.get_course_by_name("Thermodynamics").id, semester=4)
+    export_json(populated, path)
+    restored_semester = Database(tmp_path / "restored-semester.db")
+    import_json(restored_semester, path)
+    thermo = restored_semester.get_course_by_name("Thermodynamics")
+    assert thermo is not None
+    assert thermo.semester == 4
     restored.close()
+    restored_semester.close()
 
 
 def test_csv_export_contains_headers_and_rows(populated: Database, tmp_path: Path) -> None:

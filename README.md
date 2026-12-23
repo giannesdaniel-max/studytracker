@@ -9,8 +9,9 @@ The application is a local desktop program in Python (PySide6 + SQLite). All int
 - Overview with hour statistics, a weekly bar chart, and a year heatmap
 - Split colours when more than one course is studied on the same day
 - Day breakdown with study-day numbering, editing, and backdated entry
-- Courses with history by sitting (`Winter`, `Spring`, `September`) and retake memory
+- Courses with history by sitting (`Winter`, `Spring`, `September`), retake memory, and the semester each course belongs to
 - Pass status for each course: passed sitting and optional date, a target examination period with hours studied so far, or a retake with the unsuccessful sitting and the next target
+- Plan page grouping remaining courses by target sitting, with study load, overdue targets, and passed courses by sitting
 - Twenty-four academic course colours, a custom `#RRGGBB` picker, and editing of an existing course name or colour
 - Progress distinctions with seals, progress lines, remaining work, and a compact next-rewards panel on Overview
 - JSON/CSV export, backup import, and a manual SQLite copy

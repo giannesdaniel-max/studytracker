@@ -140,6 +140,9 @@ def test_edit_course_dialog_prefills_name_and_custom_colour(qapp) -> None:
     assert payload["target_year"] == 2027
     assert payload["failed_period"] == "Spring"
     assert payload["failed_year"] == 2026
+    assert payload["semester"] is None
+    dialog.semester_combo.setCurrentIndex(dialog.semester_combo.findData(3))
+    assert dialog.values()["semester"] == 3
     dialog.close()
 
 
@@ -196,7 +199,7 @@ def test_courses_list_delete_removes_course_and_sessions(qapp, tmp_path: Path, m
     listing.show()
     qapp.processEvents()
     assert listing.table.rowCount() == 2
-    actions = listing.table.cellWidget(0, 5)
+    actions = listing.table.cellWidget(0, 6)
     labels = [button.text() for button in actions.findChildren(QPushButton)]
     assert labels == ["Open", "Edit", "Delete"]
 

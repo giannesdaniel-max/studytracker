@@ -72,6 +72,11 @@ def test_main_window_smoke(qapp, tmp_path: Path) -> None:
     window.show_page("Courses")
     qapp.processEvents()
     assert window.courses.table.rowCount() >= 4
+    assert window.courses.table.horizontalHeaderItem(2).text() == "Semester"
+
+    window.show_page("Plan")
+    qapp.processEvents()
+    assert "passed" in window.plan.progress_label.text()
 
     organic = db.get_course_by_name("Organic Chemistry")
     assert organic is not None
@@ -197,7 +202,8 @@ def test_courses_retake_filter(qapp, tmp_path: Path) -> None:
     qapp.processEvents()
     assert listing.table.rowCount() == 1
     assert listing.table.item(0, 1).text() == "Organic Chemistry"
-    assert "Retake" in listing.table.item(0, 2).text()
+    assert listing.table.item(0, 2).text() == "—"
+    assert "Retake" in listing.table.item(0, 3).text()
     listing._pass_buttons["Not passed"].setChecked(True)
     listing.refresh()
     qapp.processEvents()

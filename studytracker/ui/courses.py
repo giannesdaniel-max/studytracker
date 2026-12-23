@@ -24,6 +24,7 @@ from studytracker.constants import (
     FILTER_NOT_PASSED,
     FILTER_PASSED,
     FILTER_RETAKE,
+    format_semester,
     is_all_periods,
     is_course_passed,
     is_course_retake,
@@ -56,6 +57,7 @@ def _apply_course_dialog(db: Database, course_id: int | None, payload: dict):
         target_year=payload["target_year"],
         failed_period=payload["failed_period"],
         failed_year=payload["failed_year"],
+        semester=payload.get("semester"),
     )
     if course_id is None:
         return db.add_course(payload["name"], payload["color"], payload["status"], **fields)
@@ -107,9 +109,9 @@ class CoursesScreen(QWidget):
         filters.addStretch()
         root.addLayout(filters)
 
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["", "Course", "Status", "Period hours", "Lifetime hours", ""]
+            ["", "Course", "Semester", "Status", "Period hours", "Lifetime hours", ""]
         )
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -121,13 +123,14 @@ class CoursesScreen(QWidget):
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0, 48)
-        self.table.setColumnWidth(5, 188)
+        self.table.setColumnWidth(6, 188)
         self.table.cellDoubleClicked.connect(self._open_row)
         root.addWidget(self.table, 1)
 
-        hint = muted_label("Double-click a course to open its history page. Use Edit to change the name or colour.")
+        hint = muted_label("Double-click a course to open its history page. Use Edit to change the name, semester, or status.")
         root.addWidget(hint)
 
     def set_context(self, period: str, year: int | None) -> None:
@@ -169,6 +172,9 @@ class CoursesScreen(QWidget):
             name_item = QTableWidgetItem(course.name)
             name_item.setData(Qt.ItemDataRole.UserRole, course.id)
             self.table.setItem(row, 1, name_item)
+            semester_item = QTableWidgetItem(format_semester(course.semester))
+            semester_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.table.setItem(row, 2, semester_item)
             lifetime = self.db.course_hours(course.id)
             target_hours = None
             if course.target_period and course.target_year:
@@ -179,7 +185,7 @@ class CoursesScreen(QWidget):
                 )
             self.table.setItem(
                 row,
-                2,
+                3,
                 QTableWidgetItem(
                     format_course_standing(
                         course,
@@ -194,8 +200,8 @@ class CoursesScreen(QWidget):
                 exam_period=None if is_all_periods(self._period) else self._period,
                 exam_year=self._year,
             )
-            self.table.setItem(row, 3, QTableWidgetItem(format_hours(period_hours)))
-            self.table.setItem(row, 4, QTableWidgetItem(format_hours(lifetime)))
+            self.table.setItem(row, 4, QTableWidgetItem(format_hours(period_hours)))
+            self.table.setItem(row, 5, QTableWidgetItem(format_hours(lifetime)))
 
             actions = QWidget()
             action_layout = QHBoxLayout(actions)
@@ -210,10 +216,10 @@ class CoursesScreen(QWidget):
             action_layout.addWidget(open_btn)
             action_layout.addWidget(edit_btn)
             action_layout.addWidget(delete_btn)
-            self.table.setCellWidget(row, 5, actions)
+            self.table.setCellWidget(row, 6, actions)
             self.table.setRowHeight(row, 40)
         self.table.setColumnWidth(0, 48)
-        self.table.setColumnWidth(5, 188)
+        self.table.setColumnWidth(6, 188)
 
     def _open_row(self, row: int, _column: int) -> None:
         item = self.table.item(row, 1)
@@ -270,6 +276,7 @@ class CoursesScreen(QWidget):
             target_year=course.target_year,
             failed_period=course.failed_period,
             failed_year=course.failed_year,
+            semester=course.semester,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -298,7 +305,7 @@ class CourseDetailScreen(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
         top = QHBoxLayout()
-        back = secondary_button("Back to courses")
+        back = secondary_button("Back")
         back.clicked.connect(self.backRequested.emit)
         top.addWidget(back)
         top.addStretch()
@@ -482,6 +489,7 @@ class CourseDetailScreen(QWidget):
             target_year=course.target_year,
             failed_period=course.failed_period,
             failed_year=course.failed_year,
+            semester=course.semester,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
