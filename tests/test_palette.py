@@ -107,12 +107,13 @@ def test_course_dialog_shows_palette_custom_preview_and_unused_default(qapp) -> 
     qapp.processEvents()
     assert len(dialog._color_buttons) == 24
     assert dialog.custom_button.text() == "Custom…"
-    name, color, status = dialog.values()
+    payload = dialog.values()
+    name, color, status = payload["name"], payload["color"], payload["status"]
     assert color == PALETTE_HEX[2]
     assert dialog.preview_hex.text() == PALETTE_HEX[2]
     assert dialog.preview_swatch.color() == PALETTE_HEX[2]
     dialog._apply_color("#1a2b3c")
-    assert dialog.values()[1] == "#1A2B3C"
+    assert dialog.values()["color"] == "#1A2B3C"
     assert dialog.preview_hex.text() == "#1A2B3C"
     assert dialog.preview_swatch.color() == "#1A2B3C"
     assert all(not button.isChecked() for button in dialog._color_buttons)
@@ -125,9 +126,16 @@ def test_edit_course_dialog_prefills_name_and_custom_colour(qapp) -> None:
         name="Organic Chemistry",
         color="#C0FFEE",
         status="Retake",
+        target_period="Winter",
+        target_year=2027,
     )
     assert dialog.windowTitle() == "Edit course"
-    assert dialog.values() == ("Organic Chemistry", "#C0FFEE", "Retake")
+    payload = dialog.values()
+    assert payload["name"] == "Organic Chemistry"
+    assert payload["color"] == "#C0FFEE"
+    assert payload["status"] == "Not passed yet"
+    assert payload["target_period"] == "Winter"
+    assert payload["target_year"] == 2027
     dialog.close()
 
 

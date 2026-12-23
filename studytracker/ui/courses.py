@@ -4,21 +4,30 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox,
+    QButtonGroup,
     QDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
-    QLabel,
     QMessageBox,
+    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
-from studytracker.constants import COURSE_STATUSES, DIFFICULTY_LABELS, FILTER_ALL, is_all_periods
+from studytracker.constants import (
+    COURSE_PASS_FILTERS,
+    DIFFICULTY_LABELS,
+    FILTER_ALL,
+    FILTER_NOT_PASSED,
+    FILTER_PASSED,
+    is_all_periods,
+    is_course_passed,
+)
 from studytracker.database import Database, DatabaseError
+from studytracker.models import format_course_standing
 from studytracker.stats import day_summaries
 from studytracker.timeutil import format_table_date
 from studytracker.ui.dialogs import CourseDialog
@@ -36,6 +45,25 @@ from studytracker.ui.widgets import (
 )
 
 
+def _apply_course_dialog(db: Database, course_id: int | None, payload: dict):
+    fields = dict(
+        passed_period=payload["passed_period"],
+        passed_year=payload["passed_year"],
+        passed_date=payload["passed_date"],
+        target_period=payload["target_period"],
+        target_year=payload["target_year"],
+    )
+    if course_id is None:
+        return db.add_course(payload["name"], payload["color"], payload["status"], **fields)
+    return db.update_course(
+        course_id,
+        name=payload["name"],
+        color_hex=payload["color"],
+        status=payload["status"],
+        **fields,
+    )
+
+
 class CoursesScreen(QWidget):
     courseOpened = Signal(int)
     coursesChanged = Signal()
@@ -45,6 +73,7 @@ class CoursesScreen(QWidget):
         self.db = db
         self._period = FILTER_ALL
         self._year: int | None = 2026
+        self._pass_filter = FILTER_ALL
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -57,6 +86,22 @@ class CoursesScreen(QWidget):
         add.clicked.connect(self._add_course)
         header.addWidget(add)
         root.addLayout(header)
+
+        filters = QHBoxLayout()
+        self.pass_group = QButtonGroup(self)
+        self.pass_group.setExclusive(True)
+        self._pass_buttons: dict[str, QPushButton] = {}
+        for label in COURSE_PASS_FILTERS:
+            button = QPushButton(label)
+            button.setObjectName("FilterButton")
+            button.setCheckable(True)
+            self.pass_group.addButton(button)
+            button.clicked.connect(self.refresh)
+            filters.addWidget(button)
+            self._pass_buttons[label] = button
+        self._pass_buttons[FILTER_ALL].setChecked(True)
+        filters.addStretch()
+        root.addLayout(filters)
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(
@@ -86,8 +131,22 @@ class CoursesScreen(QWidget):
         self._year = year
         self.refresh()
 
+    def current_pass_filter(self) -> str:
+        for label, button in self._pass_buttons.items():
+            if button.isChecked():
+                return label
+        return FILTER_ALL
+
     def refresh(self) -> None:
-        courses = self.db.list_courses()
+        selected = self.current_pass_filter()
+        courses = []
+        for course in self.db.list_courses():
+            if selected == FILTER_PASSED and not is_course_passed(course.status):
+                continue
+            if selected == FILTER_NOT_PASSED and is_course_passed(course.status):
+                continue
+            courses.append(course)
+        self.table.clearContents()
         self.table.setRowCount(len(courses))
         for row, course in enumerate(courses):
             swatch_host = QWidget()
@@ -104,14 +163,31 @@ class CoursesScreen(QWidget):
             name_item = QTableWidgetItem(course.name)
             name_item.setData(Qt.ItemDataRole.UserRole, course.id)
             self.table.setItem(row, 1, name_item)
-            self.table.setItem(row, 2, QTableWidgetItem(course.status))
+            lifetime = self.db.course_hours(course.id)
+            target_hours = None
+            if course.target_period and course.target_year:
+                target_hours = self.db.course_hours(
+                    course.id,
+                    exam_period=course.target_period,
+                    exam_year=course.target_year,
+                )
+            self.table.setItem(
+                row,
+                2,
+                QTableWidgetItem(
+                    format_course_standing(
+                        course,
+                        lifetime_hours=lifetime,
+                        target_period_hours=target_hours,
+                    )
+                ),
+            )
 
             period_hours = self.db.course_hours(
                 course.id,
                 exam_period=None if is_all_periods(self._period) else self._period,
                 exam_year=self._year,
             )
-            lifetime = self.db.course_hours(course.id)
             self.table.setItem(row, 3, QTableWidgetItem(format_hours(period_hours)))
             self.table.setItem(row, 4, QTableWidgetItem(format_hours(lifetime)))
 
@@ -140,9 +216,9 @@ class CoursesScreen(QWidget):
         dialog = CourseDialog(self, used_colors=used)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        name, color, status = dialog.values()
+        payload = dialog.values()
         try:
-            self.db.add_course(name, color, status)
+            _apply_course_dialog(self.db, None, payload)
         except DatabaseError as exc:
             QMessageBox.warning(self, "Course", str(exc))
             return
@@ -159,12 +235,16 @@ class CoursesScreen(QWidget):
             name=course.name,
             color=course.color_hex,
             status=course.status,
+            passed_period=course.passed_period,
+            passed_year=course.passed_year,
+            passed_date=course.passed_date,
+            target_period=course.target_period,
+            target_year=course.target_year,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        name, color, status = dialog.values()
         try:
-            self.db.update_course(course.id, name=name, color_hex=color, status=status)
+            _apply_course_dialog(self.db, course.id, dialog.values())
         except DatabaseError as exc:
             QMessageBox.warning(self, "Course", str(exc))
             return
@@ -206,14 +286,11 @@ class CourseDetailScreen(QWidget):
         titles = QVBoxLayout()
         self.title = section_title("Course")
         self.subtitle = muted_label("")
+        self.standing = muted_label("")
         titles.addWidget(self.title)
         titles.addWidget(self.subtitle)
+        titles.addWidget(self.standing)
         header.addLayout(titles, 1)
-        header.addWidget(QLabel("Status"))
-        self.status_combo = QComboBox()
-        self.status_combo.addItems(COURSE_STATUSES)
-        self.status_combo.currentTextChanged.connect(self._status_changed)
-        header.addWidget(self.status_combo)
         self.edit_course_btn = ghost_button("Edit course")
         self.edit_course_btn.clicked.connect(self._edit_course)
         header.addWidget(self.edit_course_btn)
@@ -282,9 +359,20 @@ class CourseDetailScreen(QWidget):
         self.subtitle.setText(
             f"{format_hours(current)} in {self._year}  ·  {format_hours(lifetime)} lifetime"
         )
-        self.status_combo.blockSignals(True)
-        self.status_combo.setCurrentText(course.status)
-        self.status_combo.blockSignals(False)
+        target_hours = None
+        if course.target_period and course.target_year:
+            target_hours = self.db.course_hours(
+                course.id,
+                exam_period=course.target_period,
+                exam_year=course.target_year,
+            )
+        self.standing.setText(
+            format_course_standing(
+                course,
+                lifetime_hours=lifetime,
+                target_period_hours=target_hours,
+            )
+        )
 
         history = self.db.course_period_history(course.id)
         self.history.setRowCount(len(history))
@@ -345,16 +433,6 @@ class CourseDetailScreen(QWidget):
         if self.course_id is not None:
             self.addSessionRequested.emit(self.course_id)
 
-    def _status_changed(self, status: str) -> None:
-        if self.course_id is None:
-            return
-        try:
-            self.db.update_course(self.course_id, status=status)
-        except DatabaseError as exc:
-            QMessageBox.warning(self, "Course", str(exc))
-            return
-        self.courseChanged.emit()
-
     def _edit_course(self) -> None:
         if self.course_id is None:
             return
@@ -367,12 +445,16 @@ class CourseDetailScreen(QWidget):
             name=course.name,
             color=course.color_hex,
             status=course.status,
+            passed_period=course.passed_period,
+            passed_year=course.passed_year,
+            passed_date=course.passed_date,
+            target_period=course.target_period,
+            target_year=course.target_year,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        name, color, status = dialog.values()
         try:
-            self.db.update_course(course.id, name=name, color_hex=color, status=status)
+            _apply_course_dialog(self.db, course.id, dialog.values())
         except DatabaseError as exc:
             QMessageBox.warning(self, "Course", str(exc))
             return

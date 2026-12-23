@@ -119,6 +119,7 @@ class MainWindow(QMainWindow):
         self.overview.deleteSessionRequested.connect(self.delete_session)
         self.overview.filtersChanged.connect(self._sync_course_filters)
         self.overview.courseOpened.connect(self.open_course)
+        self.overview.rewardsRequested.connect(lambda: self.show_page(NAV_REWARDS))
         self.courses.courseOpened.connect(self.open_course)
         self.courses.coursesChanged.connect(self.refresh_all)
         self.course_detail.backRequested.connect(lambda: self.show_page(NAV_COURSES))

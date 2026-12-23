@@ -6,12 +6,18 @@ from datetime import date, timedelta
 
 from studytracker.database import Database
 
+# name, colour, status, passed_period, passed_year, passed_date, target_period, target_year
 DEMO_COURSES = (
-    ("Transport Phenomena II", "#3D7A5E", "Active"),
-    ("Thermodynamics", "#8F3D4C", "Active"),
-    ("Organic Chemistry", "#3B628F", "Retake"),
-    ("Reaction Kinetics", "#B0883E", "Active"),
-    ("Physical Separations", "#724D82", "Passed"),
+    ("Transport Phenomena II", "#3D7A5E", "Not passed yet", None, None, None, "Winter", 2027),
+    ("Thermodynamics", "#8F3D4C", "Not passed yet", None, None, None, "Winter", 2027),
+    ("Organic Chemistry", "#3B628F", "Not passed yet", None, None, None, "Winter", 2027),
+    ("Reaction Kinetics", "#B0883E", "Not passed yet", None, None, None, "Winter", 2027),
+    ("Physical Separations", "#724D82", "Passed", "Spring", 2026, "2026-06-18", None, None),
+    ("Fluid Mechanics", "#2F86A8", "Not passed yet", None, None, None, "Winter", 2027),
+    ("Process Control", "#C06E34", "Not passed yet", None, None, None, "September", 2027),
+    ("Numerical Methods", "#4A58A4", "Passed", "September", 2026, None, None, None),
+    ("Materials Science", "#9A4C78", "Not passed yet", None, None, None, "Spring", 2027),
+    ("Heat Transfer", "#A65B3E", "Not passed yet", None, None, None, "Winter", 2027),
 )
 
 NOTES = {
@@ -44,6 +50,31 @@ NOTES = {
         "Extraction mass balances",
         "Drying and equilibrium moisture",
     ),
+    "Fluid Mechanics": (
+        "Bernoulli equation and pipe losses",
+        "Pump curves and NPSH",
+        "Dimensional analysis",
+    ),
+    "Process Control": (
+        "PID tuning and stability",
+        "Transfer functions",
+        "Cascade control loops",
+    ),
+    "Numerical Methods": (
+        "Newton iteration",
+        "Finite differences",
+        "Runge-Kutta integration",
+    ),
+    "Materials Science": (
+        "Crystal defects",
+        "Phase diagrams of alloys",
+        "Mechanical testing",
+    ),
+    "Heat Transfer": (
+        "Conduction through composite walls",
+        "Convection correlations",
+        "Radiation shape factors",
+    ),
 }
 
 # (course_index, start, end, difficulty)
@@ -54,17 +85,32 @@ DAY_PATTERNS = (
     ((1, "09:30", "12:30", 3),),
     ((0, "16:00", "18:00", 2), (2, "19:00", "21:00", 3)),
     ((3, "11:00", "14:00", 4), (1, "16:30", "18:00", 2)),
-    ((2, "09:00", "11:00", 1),),
+    ((2, "09:00", "11:00", 1), (5, "07:00", "08:30", 2)),
     ((0, "08:00", "12:00", 4), (3, "15:00", "17:30", 3)),
     ((1, "10:00", "12:00", 2), (2, "17:30", "20:00", 3)),
-    ((4, "09:00", "10:30", 1),),
+    ((4, "09:00", "10:30", 1), (6, "21:00", "22:30", 2)),
+    ((7, "09:00", "11:00", 2), (8, "14:00", "16:00", 3)),
+    ((9, "10:00", "12:30", 3), (5, "18:00", "20:00", 2)),
 )
 
 
 def seed_demo(db: Database, *, today: date | None = None) -> None:
     """Fill an empty database with demonstration history. Not used on a normal launch."""
     today = today or date(2026, 12, 23)
-    courses = [db.add_course(name, color, status) for name, color, status in DEMO_COURSES]
+    courses = []
+    for name, color, status, passed_period, passed_year, passed_date, target_period, target_year in DEMO_COURSES:
+        courses.append(
+            db.add_course(
+                name,
+                color,
+                status,
+                passed_period=passed_period,
+                passed_year=passed_year,
+                passed_date=passed_date,
+                target_period=target_period,
+                target_year=target_year,
+            )
+        )
     by_name = {course.name: course for course in courses}
 
     # Previous sitting: retake memory for Organic Chemistry and passed Physical Separations.
@@ -75,7 +121,19 @@ def seed_demo(db: Database, *, today: date | None = None) -> None:
         days=28,
         exam_period="Spring",
         exam_year=2026,
-        course_names=("Organic Chemistry", "Physical Separations", "Thermodynamics"),
+        course_names=("Organic Chemistry", "Physical Separations", "Thermodynamics", "Numerical Methods"),
+        skip_weekdays={6},
+    )
+
+    # September sitting for Numerical Methods and Materials Science.
+    _seed_range(
+        db,
+        by_name,
+        start=date(2026, 8, 17),
+        days=21,
+        exam_period="September",
+        exam_year=2026,
+        course_names=("Numerical Methods", "Materials Science", "Process Control"),
         skip_weekdays={6},
     )
 
@@ -92,6 +150,9 @@ def seed_demo(db: Database, *, today: date | None = None) -> None:
             "Thermodynamics",
             "Organic Chemistry",
             "Reaction Kinetics",
+            "Fluid Mechanics",
+            "Process Control",
+            "Heat Transfer",
         ),
         skip_weekdays={6},
         today=today,

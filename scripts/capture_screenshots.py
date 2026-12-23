@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QScrollArea
 
 from studytracker.database import Database
 from studytracker.demo_data import seed_demo
@@ -60,11 +60,15 @@ def main() -> None:
     app.processEvents()
     grab(window, out / "01-overview.png")
 
+    window.show_page("Courses")
+    app.processEvents()
+    grab(window, out / "02-courses.png")
+
     organic = db.get_course_by_name("Organic Chemistry")
     assert organic is not None
     window.open_course(organic.id)
     app.processEvents()
-    grab(window, out / "02-course-repo.png")
+    grab(window, out / "03-course-page.png")
 
     dialog = SessionDialog(
         db,
@@ -77,20 +81,42 @@ def main() -> None:
     dialog.resize(560, 500)
     dialog.show()
     app.processEvents()
-    grab(dialog, out / "03-add-session.png")
+    grab(dialog, out / "04-add-session.png")
     dialog.close()
 
     used = [course.color_hex for course in db.list_courses()]
     course_dialog = CourseDialog(window, used_colors=used)
-    course_dialog.resize(500, 460)
+    course_dialog.resize(520, 580)
     course_dialog.show()
     app.processEvents()
     grab(course_dialog, out / "05-course-colours.png")
     course_dialog.close()
 
+    edit_dialog = CourseDialog(
+        window,
+        title="Edit course",
+        name=organic.name,
+        color=organic.color_hex,
+        status=organic.status,
+        passed_period=organic.passed_period,
+        passed_year=organic.passed_year,
+        passed_date=organic.passed_date,
+        target_period=organic.target_period,
+        target_year=organic.target_year,
+    )
+    edit_dialog.resize(520, 580)
+    edit_dialog.show()
+    app.processEvents()
+    grab(edit_dialog, out / "06-edit-course.png")
+    edit_dialog.close()
+
     window.show_page("Rewards")
     app.processEvents()
-    grab(window, out / "04-rewards.png")
+    rewards_scroll = window.rewards.findChild(QScrollArea)
+    if rewards_scroll is not None:
+        rewards_scroll.verticalScrollBar().setValue(rewards_scroll.verticalScrollBar().maximum() // 2)
+        app.processEvents()
+    grab(window, out / "07-rewards.png")
 
     window.close()
     db.close()

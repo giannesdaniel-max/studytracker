@@ -22,7 +22,9 @@ from studytracker.constants import EXAM_PERIOD_FILTERS, FILTER_ALL, FILTER_ALL_Y
 from studytracker.database import Database
 from studytracker.stats import day_summaries, overview_stats
 from studytracker.ui.day_breakdown import DayBreakdownPanel
+from studytracker.rewards import evaluate_rewards
 from studytracker.ui.heatmap import ContributionHeatmap, CourseHoursLegend, HeatmapLegend
+from studytracker.ui.rewards_view import NextRewardsPanel
 from studytracker.ui.weekly_chart import WeeklyBarChart
 from studytracker.ui.widgets import StatCard, format_change, format_hours, muted_label, primary_button, section_title
 
@@ -34,6 +36,7 @@ class OverviewScreen(QWidget):
     deleteSessionRequested = Signal(int)
     filtersChanged = Signal()
     courseOpened = Signal(int)
+    rewardsRequested = Signal()
 
     def __init__(self, db: Database, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -103,6 +106,10 @@ class OverviewScreen(QWidget):
         self.chart.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         chart_layout.addWidget(self.chart)
         root.addWidget(chart_panel)
+
+        self.next_rewards = NextRewardsPanel()
+        self.next_rewards.clicked.connect(self.rewardsRequested.emit)
+        root.addWidget(self.next_rewards)
 
         splitter = QSplitter()
         splitter.setMinimumHeight(320)
@@ -189,6 +196,8 @@ class OverviewScreen(QWidget):
         self.heatmap.set_year(year)
         self.heatmap.set_summaries(self._summaries)
         self._refresh_course_legend(period, exam_year)
+        states, _ = evaluate_rewards(self.db, persist=True)
+        self.next_rewards.set_states(states)
         if self._selected_date:
             self.heatmap.set_selected(self._selected_date)
             self.breakdown.show_day(self._selected_date, self._summaries.get(self._selected_date))

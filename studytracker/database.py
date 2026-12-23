@@ -8,11 +8,13 @@ from pathlib import Path
 from typing import Any
 
 from studytracker.constants import (
+    COURSE_STATUS_PASSED,
     COURSE_STATUSES,
     DEFAULT_COURSE_STATUS,
     DIFFICULTY_LABELS,
     EXAM_PERIODS,
     is_all_periods,
+    is_course_passed,
     next_palette_color,
     normalize_course_status,
     normalize_exam_period,
@@ -29,7 +31,12 @@ CREATE TABLE IF NOT EXISTS courses (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     color_hex TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('Active', 'Passed', 'Retake')),
+    status TEXT NOT NULL CHECK (status IN ('Not passed yet', 'Passed')),
+    passed_period TEXT CHECK (passed_period IS NULL OR passed_period IN ('Winter', 'Spring', 'September')),
+    passed_year INTEGER,
+    passed_date TEXT,
+    target_period TEXT CHECK (target_period IS NULL OR target_period IN ('Winter', 'Spring', 'September')),
+    target_year INTEGER,
     created_at TEXT NOT NULL
 );
 
@@ -63,13 +70,38 @@ class DatabaseError(ValueError):
     """Validation or integrity error."""
 
 
+def _optional_int(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    return int(value)
+
+
+def _optional_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
 def _row_to_course(row: sqlite3.Row) -> Course:
+    keys = set(row.keys())
+    passed_period = None
+    if "passed_period" in keys and row["passed_period"]:
+        passed_period = normalize_exam_period(row["passed_period"]) or row["passed_period"]
+    target_period = None
+    if "target_period" in keys and row["target_period"]:
+        target_period = normalize_exam_period(row["target_period"]) or row["target_period"]
     return Course(
         id=row["id"],
         name=row["name"],
         color_hex=row["color_hex"],
         status=normalize_course_status(row["status"]),
         created_at=row["created_at"],
+        passed_period=passed_period,
+        passed_year=_optional_int(row["passed_year"]) if "passed_year" in keys else None,
+        passed_date=_optional_text(row["passed_date"]) if "passed_date" in keys else None,
+        target_period=target_period,
+        target_year=_optional_int(row["target_year"]) if "target_year" in keys else None,
     )
 
 
@@ -103,6 +135,7 @@ class Database:
         self._conn.execute("PRAGMA journal_mode=WAL;")
         self._conn.executescript(SCHEMA)
         self._migrate_legacy_locale()
+        self._migrate_course_pass_status()
         self._conn.commit()
 
     def close(self) -> None:
@@ -125,6 +158,10 @@ class Database:
         ).fetchone()
         return str(row["sql"] or "") if row else ""
 
+    def _column_names(self, table: str) -> set[str]:
+        rows = self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+        return {str(row["name"]) for row in rows}
+
     def _migrate_legacy_locale(self) -> None:
         """Rewrite Greek CHECK constraints and stored labels to English keys."""
         courses_sql = self._table_sql("courses")
@@ -132,15 +169,24 @@ class Database:
         needs_rebuild = ("Ενεργό" in courses_sql) or ("Χειμερινή" in sessions_sql)
         if needs_rebuild:
             self._rebuild_english_schema()
-        self._conn.execute(
-            "UPDATE courses SET status = 'Active' WHERE status = 'Ενεργό'"
-        )
-        self._conn.execute(
-            "UPDATE courses SET status = 'Passed' WHERE status = 'Περασμένο'"
-        )
-        self._conn.execute(
-            "UPDATE courses SET status = 'Retake' WHERE status = 'Επανεξέταση'"
-        )
+        courses_sql = self._table_sql("courses")
+        if "Not passed yet" in courses_sql:
+            self._conn.execute(
+                "UPDATE courses SET status = 'Not passed yet' WHERE status IN ('Ενεργό', 'Επανεξέταση', 'Active', 'Retake')"
+            )
+            self._conn.execute(
+                "UPDATE courses SET status = 'Passed' WHERE status IN ('Περασμένο', 'Passed')"
+            )
+        else:
+            self._conn.execute(
+                "UPDATE courses SET status = 'Active' WHERE status = 'Ενεργό'"
+            )
+            self._conn.execute(
+                "UPDATE courses SET status = 'Passed' WHERE status = 'Περασμένο'"
+            )
+            self._conn.execute(
+                "UPDATE courses SET status = 'Retake' WHERE status = 'Επανεξέταση'"
+            )
         self._conn.execute(
             "UPDATE sessions SET exam_period = 'Winter' WHERE exam_period = 'Χειμερινή'"
         )
@@ -152,6 +198,7 @@ class Database:
         )
 
     def _rebuild_english_schema(self) -> None:
+        self._conn.commit()
         self._conn.execute("PRAGMA foreign_keys = OFF")
         self._conn.executescript(
             """
@@ -159,7 +206,12 @@ class Database:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL UNIQUE COLLATE NOCASE,
                 color_hex TEXT NOT NULL,
-                status TEXT NOT NULL CHECK (status IN ('Active', 'Passed', 'Retake')),
+                status TEXT NOT NULL CHECK (status IN ('Not passed yet', 'Passed')),
+                passed_period TEXT CHECK (passed_period IS NULL OR passed_period IN ('Winter', 'Spring', 'September')),
+                passed_year INTEGER,
+                passed_date TEXT,
+                target_period TEXT CHECK (target_period IS NULL OR target_period IN ('Winter', 'Spring', 'September')),
+                target_year INTEGER,
                 created_at TEXT NOT NULL
             );
             CREATE TABLE sessions_en (
@@ -177,14 +229,25 @@ class Database:
             );
             """
         )
+        course_columns = self._column_names("courses")
         for row in self._conn.execute("SELECT * FROM courses").fetchall():
             self._conn.execute(
-                "INSERT INTO courses_en (id, name, color_hex, status, created_at) VALUES (?, ?, ?, ?, ?)",
+                """
+                INSERT INTO courses_en (
+                    id, name, color_hex, status, passed_period, passed_year, passed_date,
+                    target_period, target_year, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
                 (
                     row["id"],
                     row["name"],
                     row["color_hex"],
                     normalize_course_status(row["status"]),
+                    row["passed_period"] if "passed_period" in course_columns else None,
+                    row["passed_year"] if "passed_year" in course_columns else None,
+                    row["passed_date"] if "passed_date" in course_columns else None,
+                    row["target_period"] if "target_period" in course_columns else None,
+                    row["target_year"] if "target_year" in course_columns else None,
                     row["created_at"],
                 ),
             )
@@ -226,6 +289,76 @@ class Database:
         )
         self._conn.execute("PRAGMA foreign_keys = ON")
 
+    def _migrate_course_pass_status(self) -> None:
+        """Add pass/target columns and rewrite Active/Retake to Not passed yet."""
+        columns = self._column_names("courses")
+        sql = self._table_sql("courses")
+        needs_rebuild = (
+            "passed_period" not in columns
+            or "Not passed yet" not in sql
+            or "Active" in sql
+            or "Retake" in sql
+        )
+        if needs_rebuild:
+            self._rebuild_course_pass_schema()
+        self._conn.execute(
+            "UPDATE courses SET status = 'Not passed yet' WHERE status IN ('Active', 'Retake', 'Ενεργό', 'Επανεξέταση', 'Not passed')"
+        )
+        self._conn.execute(
+            "UPDATE courses SET status = 'Passed' WHERE status IN ('Passed', 'Περασμένο')"
+        )
+
+    def _rebuild_course_pass_schema(self) -> None:
+        columns = self._column_names("courses")
+        # PRAGMA foreign_keys is a no-op inside a transaction; commit first so
+        # DROP TABLE courses cannot cascade-delete existing sessions.
+        self._conn.commit()
+        self._conn.execute("PRAGMA foreign_keys = OFF")
+        self._conn.execute("DROP TABLE IF EXISTS courses_pass")
+        self._conn.execute(
+            """
+            CREATE TABLE courses_pass (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                color_hex TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('Not passed yet', 'Passed')),
+                passed_period TEXT CHECK (passed_period IS NULL OR passed_period IN ('Winter', 'Spring', 'September')),
+                passed_year INTEGER,
+                passed_date TEXT,
+                target_period TEXT CHECK (target_period IS NULL OR target_period IN ('Winter', 'Spring', 'September')),
+                target_year INTEGER,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        for row in self._conn.execute("SELECT * FROM courses").fetchall():
+            status = normalize_course_status(row["status"])
+            passed = is_course_passed(status)
+            self._conn.execute(
+                """
+                INSERT INTO courses_pass (
+                    id, name, color_hex, status, passed_period, passed_year, passed_date,
+                    target_period, target_year, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    row["id"],
+                    row["name"],
+                    row["color_hex"],
+                    status,
+                    (row["passed_period"] if "passed_period" in columns else None) if passed else None,
+                    (row["passed_year"] if "passed_year" in columns else None) if passed else None,
+                    (row["passed_date"] if "passed_date" in columns else None) if passed else None,
+                    None if passed else (row["target_period"] if "target_period" in columns else None),
+                    None if passed else (row["target_year"] if "target_year" in columns else None),
+                    row["created_at"],
+                ),
+            )
+        self._conn.execute("DROP TABLE courses")
+        self._conn.execute("ALTER TABLE courses_pass RENAME TO courses")
+        self._conn.commit()
+        self._conn.execute("PRAGMA foreign_keys = ON")
+
     def _validate_course_fields(self, name: str, color_hex: str, status: str) -> tuple[str, str, str]:
         clean_name = (name or "").strip()
         if not clean_name:
@@ -238,6 +371,47 @@ class Database:
         if status_value not in COURSE_STATUSES:
             raise DatabaseError("Invalid course status.")
         return clean_name, color, status_value
+
+    def _validate_exam_year(self, year: Any, *, label: str) -> int:
+        try:
+            value = int(year)
+        except (TypeError, ValueError) as exc:
+            raise DatabaseError(f"The {label} must be an integer.") from exc
+        if value < 1990 or value > 2100:
+            raise DatabaseError(f"Invalid {label}.")
+        return value
+
+    def _validate_pass_fields(
+        self,
+        status: str,
+        passed_period: str | None,
+        passed_year: Any,
+        passed_date: str | None,
+        target_period: str | None,
+        target_year: Any,
+    ) -> tuple[str | None, int | None, str | None, str | None, int | None]:
+        if is_course_passed(status):
+            period = normalize_exam_period(passed_period) if passed_period else None
+            year = None if passed_year in (None, "") else self._validate_exam_year(passed_year, label="examination year")
+            if period is not None and period not in EXAM_PERIODS:
+                raise DatabaseError("Invalid examination period.")
+            if (period is None) != (year is None):
+                raise DatabaseError("A passed course needs both an examination period and a year.")
+            date_value = _optional_text(passed_date)
+            if date_value:
+                try:
+                    parse_iso_date(date_value)
+                except Exception as exc:
+                    raise DatabaseError("The pass date must use YYYY-MM-DD.") from exc
+            return period, year, date_value, None, None
+
+        period = normalize_exam_period(target_period) if target_period else None
+        year = None if target_year in (None, "") else self._validate_exam_year(target_year, label="target year")
+        if period is not None and period not in EXAM_PERIODS:
+            raise DatabaseError("Invalid target examination period.")
+        if (period is None) != (year is None):
+            raise DatabaseError("Target period and year must be set together.")
+        return None, None, None, period, year
 
     def _validate_session_fields(
         self,
@@ -286,16 +460,40 @@ class Database:
         name: str,
         color_hex: str | None = None,
         status: str = DEFAULT_COURSE_STATUS,
+        *,
+        passed_period: str | None = None,
+        passed_year: int | None = None,
+        passed_date: str | None = None,
+        target_period: str | None = None,
+        target_year: int | None = None,
     ) -> Course:
         existing = self.list_courses()
         color = color_hex or next_palette_color(course.color_hex for course in existing)
         clean_name, color, status = self._validate_course_fields(name, color, status)
+        passed_period, passed_year, passed_date, target_period, target_year = self._validate_pass_fields(
+            status, passed_period, passed_year, passed_date, target_period, target_year
+        )
         if self._name_taken(clean_name):
             raise DatabaseError("A course with this name already exists.")
         try:
             cur = self._conn.execute(
-                "INSERT INTO courses (name, color_hex, status, created_at) VALUES (?, ?, ?, ?)",
-                (clean_name, color, status, now_iso()),
+                """
+                INSERT INTO courses (
+                    name, color_hex, status, passed_period, passed_year, passed_date,
+                    target_period, target_year, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    clean_name,
+                    color,
+                    status,
+                    passed_period,
+                    passed_year,
+                    passed_date,
+                    target_period,
+                    target_year,
+                    now_iso(),
+                ),
             )
             self._conn.commit()
         except sqlite3.IntegrityError as exc:
@@ -311,6 +509,11 @@ class Database:
         name: str | None = None,
         color_hex: str | None = None,
         status: str | None = None,
+        passed_period: Any = ...,
+        passed_year: Any = ...,
+        passed_date: Any = ...,
+        target_period: Any = ...,
+        target_year: Any = ...,
     ) -> Course:
         current = self.get_course(course_id)
         if current is None:
@@ -320,12 +523,47 @@ class Database:
             color_hex if color_hex is not None else current.color_hex,
             status if status is not None else current.status,
         )
+        next_passed_period = current.passed_period if passed_period is ... else passed_period
+        next_passed_year = current.passed_year if passed_year is ... else passed_year
+        next_passed_date = current.passed_date if passed_date is ... else passed_date
+        next_target_period = current.target_period if target_period is ... else target_period
+        next_target_year = current.target_year if target_year is ... else target_year
+        (
+            next_passed_period,
+            next_passed_year,
+            next_passed_date,
+            next_target_period,
+            next_target_year,
+        ) = self._validate_pass_fields(
+            status_value,
+            next_passed_period,
+            next_passed_year,
+            next_passed_date,
+            next_target_period,
+            next_target_year,
+        )
         if self._name_taken(clean_name, exclude_id=course_id):
             raise DatabaseError("A course with this name already exists.")
         try:
             self._conn.execute(
-                "UPDATE courses SET name = ?, color_hex = ?, status = ? WHERE id = ?",
-                (clean_name, color, status_value, course_id),
+                """
+                UPDATE courses SET
+                    name = ?, color_hex = ?, status = ?,
+                    passed_period = ?, passed_year = ?, passed_date = ?,
+                    target_period = ?, target_year = ?
+                WHERE id = ?
+                """,
+                (
+                    clean_name,
+                    color,
+                    status_value,
+                    next_passed_period,
+                    next_passed_year,
+                    next_passed_date,
+                    next_target_period,
+                    next_target_year,
+                    course_id,
+                ),
             )
             self._conn.commit()
         except sqlite3.IntegrityError as exc:
@@ -601,6 +839,11 @@ class Database:
                 course["name"],
                 course.get("color_hex"),
                 course.get("status", DEFAULT_COURSE_STATUS),
+                passed_period=course.get("passed_period"),
+                passed_year=course.get("passed_year"),
+                passed_date=course.get("passed_date"),
+                target_period=course.get("target_period"),
+                target_year=course.get("target_year"),
             )
             if "id" in course:
                 id_map[int(course["id"])] = created.id

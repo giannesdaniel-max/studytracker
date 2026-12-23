@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QProgressBar,
     QScrollArea,
@@ -18,6 +20,8 @@ from studytracker.rewards import (
     evaluate_rewards,
     format_completion_line,
     format_progress_label,
+    format_remaining_label,
+    next_unearned_rewards,
     progress_ratio,
 )
 from studytracker.ui.widgets import muted_label, section_title, subsection_title
@@ -26,6 +30,7 @@ CATEGORY_SECTIONS = (
     ("Hours", "Hour Milestones"),
     ("Consistency", "Consistency"),
     ("Depth", "Depth & Intensity"),
+    ("Courses", "Courses"),
 )
 
 
@@ -143,3 +148,67 @@ class RewardsScreen(QWidget):
                 self._cards.append(card)
             self.host_layout.addWidget(grid_host)
         self.host_layout.addStretch()
+
+
+class NextRewardsPanel(QFrame):
+    clicked = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("Panel")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 8, 12, 10)
+        root.setSpacing(8)
+        root.addWidget(muted_label("Next rewards"))
+        self.row = QHBoxLayout()
+        self.row.setSpacing(16)
+        self._slots: list[tuple[QLabel, QProgressBar, QLabel]] = []
+        for _ in range(3):
+            host = QWidget()
+            box = QVBoxLayout(host)
+            box.setContentsMargins(0, 0, 0, 0)
+            box.setSpacing(4)
+            title = QLabel("")
+            title.setObjectName("CourseName")
+            title.setWordWrap(True)
+            bar = QProgressBar()
+            bar.setRange(0, 100)
+            bar.setTextVisible(False)
+            bar.setFixedHeight(10)
+            remain = muted_label("")
+            box.addWidget(title)
+            box.addWidget(bar)
+            box.addWidget(remain)
+            self.row.addWidget(host, 1)
+            self._slots.append((title, bar, remain))
+        root.addLayout(self.row)
+        self.empty = muted_label("All distinctions awarded.")
+        self.empty.setVisible(False)
+        root.addWidget(self.empty)
+        for child in self.findChildren(QWidget):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def set_states(self, states) -> None:
+        upcoming = next_unearned_rewards(states, 3)
+        self.empty.setVisible(not upcoming)
+        for index, (title, bar, remain) in enumerate(self._slots):
+            host = title.parentWidget()
+            if index >= len(upcoming):
+                if host is not None:
+                    host.setVisible(False)
+                continue
+            if host is not None:
+                host.setVisible(True)
+            state = upcoming[index]
+            title.setText(state.title)
+            bar.setValue(int(progress_ratio(state) * 100))
+            remain.setText(
+                f"{format_progress_label(state).split(' · ')[0]} · {format_remaining_label(state)}"
+            )
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
