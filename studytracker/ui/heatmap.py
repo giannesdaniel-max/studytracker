@@ -23,7 +23,7 @@ from studytracker.effort import shade_opacity
 from studytracker.models import DaySummary
 from studytracker.timeutil import format_decimal, format_table_date
 from studytracker.ui.theme import academic_font, mix_with_background
-from studytracker.ui.widgets import ColorSwatch, format_hours
+from studytracker.ui.widgets import ColorSwatch, FlowLayout, format_hours
 
 
 class ContributionHeatmap(QWidget):
@@ -287,12 +287,15 @@ class CourseLegendItem(QWidget):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(f"Open course page: {name}")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 2, 8, 2)
+        layout.setContentsMargins(0, 2, 0, 2)
         layout.setSpacing(6)
         layout.addWidget(ColorSwatch(color_hex, 12))
-        text = QLabel(f"{name}  {format_hours(hours)}")
-        text.setObjectName("Muted")
-        layout.addWidget(text)
+        name_label = QLabel(name)
+        name_label.setObjectName("Muted")
+        hours_label = QLabel(format_hours(hours))
+        hours_label.setObjectName("Muted")
+        layout.addWidget(name_label)
+        layout.addWidget(hours_label)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
@@ -306,23 +309,29 @@ class CourseHoursLegend(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._layout = QHBoxLayout(self)
-        self._layout.setContentsMargins(0, 4, 0, 0)
-        self._layout.setSpacing(10)
-        self._layout.addStretch()
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._layout = FlowLayout(self, margin=0, hspacing=16, vspacing=8)
+        self._layout.setContentsMargins(0, 6, 0, 0)
+        self.setLayout(self._layout)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return self._layout.heightForWidth(width)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        width = self.width() if self.width() > 0 else 640
+        return QSize(width, max(self.heightForWidth(width), 22))
 
     def set_courses(self, rows: list[tuple[int, str, str, float]]) -> None:
         while self._layout.count():
             item = self._layout.takeAt(0)
-            widget = item.widget()
+            widget = item.widget() if item is not None else None
             if widget is not None:
                 widget.deleteLater()
-        if not rows:
-            self._layout.addStretch()
-            return
         for course_id, name, color, hours in rows:
             chip = CourseLegendItem(course_id, name, color, hours)
             chip.clicked.connect(self.courseClicked.emit)
             self._layout.addWidget(chip)
-        self._layout.addStretch()
+        self.updateGeometry()

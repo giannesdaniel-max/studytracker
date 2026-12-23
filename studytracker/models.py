@@ -5,6 +5,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from studytracker.constants import COURSE_STATUS_PASSED, is_course_passed
+from studytracker.timeutil import format_decimal, format_short_date
+
 
 @dataclass(slots=True)
 class Course:
@@ -13,9 +16,44 @@ class Course:
     color_hex: str
     status: str
     created_at: str
+    passed_period: str | None = None
+    passed_year: int | None = None
+    passed_date: str | None = None
+    target_period: str | None = None
+    target_year: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    def standing_label(self) -> str:
+        return format_course_standing(self)
+
+
+def format_course_standing(
+    course: Course,
+    *,
+    lifetime_hours: float | None = None,
+    target_period_hours: float | None = None,
+) -> str:
+    if is_course_passed(course.status):
+        parts = [COURSE_STATUS_PASSED]
+        if course.passed_period and course.passed_year:
+            parts.append(f"{course.passed_period} {course.passed_year}")
+        if course.passed_date:
+            parts.append(format_short_date(course.passed_date))
+        return " · ".join(parts)
+    if course.target_period and course.target_year:
+        parts = [f"Target · {course.target_period} {course.target_year}"]
+        if lifetime_hours is not None:
+            parts.append(f"{format_decimal(lifetime_hours)} h studied")
+        if (
+            target_period_hours is not None
+            and target_period_hours > 0
+            and (lifetime_hours is None or abs(target_period_hours - lifetime_hours) > 1e-9)
+        ):
+            parts.append(f"{format_decimal(target_period_hours)} h in sitting")
+        return " · ".join(parts)
+    return "Not passed yet"
 
 
 @dataclass(slots=True)
@@ -48,6 +86,7 @@ class RewardState:
     category: str = ""
     target: float = 0.0
     unlocked: bool = False
+    unit: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -10,8 +10,9 @@ The application is a local desktop program in Python (PySide6 + SQLite). All int
 - Split colours when more than one course is studied on the same day
 - Day breakdown with study-day numbering, editing, and backdated entry
 - Courses with history by sitting (`Winter`, `Spring`, `September`) and retake memory
+- Pass status for each course: passed sitting and optional date, or a target examination period with hours studied so far
 - Twenty-four academic course colours, a custom `#RRGGBB` picker, and editing of an existing course name or colour
-- Progress distinctions with seals and progress lines
+- Progress distinctions with seals, progress lines, remaining work, and a compact next-rewards panel on Overview
 - JSON/CSV export, backup import, and a manual SQLite copy
 
 A normal launch creates an empty database. Demonstration data exists only for tests and screenshots.

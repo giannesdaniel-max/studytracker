@@ -8,6 +8,7 @@ from PySide6.QtCore import QDate, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QColorDialog,
     QComboBox,
     QDateEdit,
@@ -28,12 +29,15 @@ from PySide6.QtWidgets import (
 
 from studytracker.constants import (
     COURSE_PALETTE,
+    COURSE_STATUS_PASSED,
     COURSE_STATUSES,
     DEFAULT_COURSE_STATUS,
     DEFAULT_EXAM_PERIOD,
     DIFFICULTY_LABELS,
     EXAM_PERIODS,
+    is_course_passed,
     next_palette_color,
+    normalize_course_status,
     normalize_exam_period,
     normalize_hex_color,
 )
@@ -49,6 +53,17 @@ from studytracker.ui.widgets import (
 )
 
 
+def default_target_period_year(today: date | None = None) -> tuple[str, int]:
+    today = today or date.today()
+    if today.month <= 2:
+        return "Winter", today.year
+    if today.month <= 6:
+        return "Spring", today.year
+    if today.month <= 9:
+        return "September", today.year
+    return "Winter", today.year + 1
+
+
 class CourseDialog(QDialog):
     def __init__(
         self,
@@ -59,12 +74,17 @@ class CourseDialog(QDialog):
         color: str | None = None,
         status: str = DEFAULT_COURSE_STATUS,
         used_colors: list[str] | None = None,
+        passed_period: str | None = None,
+        passed_year: int | None = None,
+        passed_date: str | None = None,
+        target_period: str | None = None,
+        target_year: int | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
-        self.setMinimumSize(500, 460)
-        self.resize(500, 460)
+        self.setMinimumSize(520, 560)
+        self.resize(520, 580)
         initial = color or next_palette_color(used_colors)
         try:
             self._color = normalize_hex_color(initial)
@@ -78,11 +98,68 @@ class CourseDialog(QDialog):
         self.name_edit.setText(name)
         self.status_combo = QComboBox()
         self.status_combo.addItems(COURSE_STATUSES)
-        if status in COURSE_STATUSES:
-            self.status_combo.setCurrentText(status)
+        normalized_status = normalize_course_status(status)
+        if normalized_status in COURSE_STATUSES:
+            self.status_combo.setCurrentText(normalized_status)
         form.addRow("Name", self.name_edit)
         form.addRow("Status", self.status_combo)
         layout.addLayout(form)
+
+        default_period, default_year = default_target_period_year()
+        self.passed_box = QWidget()
+        passed_form = QFormLayout(self.passed_box)
+        passed_form.setContentsMargins(0, 0, 0, 0)
+        passed_row = QHBoxLayout()
+        self.passed_period_combo = QComboBox()
+        self.passed_period_combo.addItems(EXAM_PERIODS)
+        self.passed_year_spin = QSpinBox()
+        self.passed_year_spin.setRange(1990, 2100)
+        passed_period_value = normalize_exam_period(passed_period) if passed_period else default_period
+        if passed_period_value not in EXAM_PERIODS:
+            passed_period_value = default_period
+        self.passed_period_combo.setCurrentText(passed_period_value)
+        self.passed_year_spin.setValue(int(passed_year or default_year))
+        passed_row.addWidget(self.passed_period_combo, 1)
+        passed_row.addWidget(self.passed_year_spin)
+        passed_form.addRow("Passed in", passed_row)
+        date_row = QHBoxLayout()
+        self.passed_date_check = QCheckBox("Exact date")
+        self.passed_date_edit = QDateEdit()
+        self.passed_date_edit.setCalendarPopup(True)
+        self.passed_date_edit.setDisplayFormat("dd/MM/yyyy")
+        self.passed_date_edit.setMinimumDate(QDate(1990, 1, 1))
+        self.passed_date_edit.setMaximumDate(QDate.currentDate().addYears(1))
+        if passed_date:
+            self.passed_date_check.setChecked(True)
+            self.passed_date_edit.setDate(QDate.fromString(passed_date, "yyyy-MM-dd"))
+        else:
+            self.passed_date_edit.setDate(QDate.currentDate())
+        self.passed_date_check.toggled.connect(self.passed_date_edit.setEnabled)
+        self.passed_date_edit.setEnabled(self.passed_date_check.isChecked())
+        date_row.addWidget(self.passed_date_check)
+        date_row.addWidget(self.passed_date_edit, 1)
+        passed_form.addRow("Date", date_row)
+        layout.addWidget(self.passed_box)
+
+        self.target_box = QWidget()
+        target_form = QFormLayout(self.target_box)
+        target_form.setContentsMargins(0, 0, 0, 0)
+        target_row = QHBoxLayout()
+        self.target_period_combo = QComboBox()
+        self.target_period_combo.addItems(EXAM_PERIODS)
+        self.target_year_spin = QSpinBox()
+        self.target_year_spin.setRange(1990, 2100)
+        target_period_value = normalize_exam_period(target_period) if target_period else default_period
+        if target_period_value not in EXAM_PERIODS:
+            target_period_value = default_period
+        self.target_period_combo.setCurrentText(target_period_value)
+        self.target_year_spin.setValue(int(target_year or default_year))
+        target_row.addWidget(self.target_period_combo, 1)
+        target_row.addWidget(self.target_year_spin)
+        target_form.addRow("Target sitting", target_row)
+        layout.addWidget(self.target_box)
+        self.status_combo.currentTextChanged.connect(self._sync_status_fields)
+        self._sync_status_fields(self.status_combo.currentText())
 
         layout.addWidget(muted_label("Course colour"))
         grid = QGridLayout()
@@ -111,7 +188,7 @@ class CourseDialog(QDialog):
         preview.addStretch()
         preview.addWidget(self.custom_button)
         layout.addLayout(preview)
-        layout.addSpacing(8)
+        layout.addStretch()
         self._sync_selection()
 
         buttons = QDialogButtonBox()
@@ -142,8 +219,33 @@ class CourseDialog(QDialog):
         for button in self._color_buttons:
             button.set_selected(button.color().upper() == selected)
 
-    def values(self) -> tuple[str, str, str]:
-        return self.name_edit.text().strip(), self._color, self.status_combo.currentText()
+    def _sync_status_fields(self, status: str) -> None:
+        passed = is_course_passed(status)
+        self.passed_box.setVisible(passed)
+        self.target_box.setVisible(not passed)
+
+    def values(self) -> dict:
+        status = normalize_course_status(self.status_combo.currentText())
+        payload = {
+            "name": self.name_edit.text().strip(),
+            "color": self._color,
+            "status": status,
+            "passed_period": None,
+            "passed_year": None,
+            "passed_date": None,
+            "target_period": None,
+            "target_year": None,
+        }
+        if status == COURSE_STATUS_PASSED:
+            payload["passed_period"] = self.passed_period_combo.currentText()
+            payload["passed_year"] = int(self.passed_year_spin.value())
+            if self.passed_date_check.isChecked():
+                qdate = self.passed_date_edit.date()
+                payload["passed_date"] = f"{qdate.year():04d}-{qdate.month():02d}-{qdate.day():02d}"
+        else:
+            payload["target_period"] = self.target_period_combo.currentText()
+            payload["target_year"] = int(self.target_year_spin.value())
+        return payload
 
 
 class SessionDialog(QDialog):
@@ -299,9 +401,18 @@ class SessionDialog(QDialog):
         dialog = CourseDialog(self, used_colors=used)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        name, color, status = dialog.values()
+        payload = dialog.values()
         try:
-            course = self.db.add_course(name, color, status)
+            course = self.db.add_course(
+                payload["name"],
+                payload["color"],
+                payload["status"],
+                passed_period=payload["passed_period"],
+                passed_year=payload["passed_year"],
+                passed_date=payload["passed_date"],
+                target_period=payload["target_period"],
+                target_year=payload["target_year"],
+            )
         except DatabaseError as exc:
             QMessageBox.warning(self, "Course", str(exc))
             return

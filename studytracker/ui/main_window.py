@@ -119,6 +119,7 @@ class MainWindow(QMainWindow):
         self.overview.deleteSessionRequested.connect(self.delete_session)
         self.overview.filtersChanged.connect(self._sync_course_filters)
         self.overview.courseOpened.connect(self.open_course)
+        self.overview.rewardsRequested.connect(lambda: self.show_page(NAV_REWARDS))
         self.courses.courseOpened.connect(self.open_course)
         self.courses.coursesChanged.connect(self.refresh_all)
         self.course_detail.backRequested.connect(lambda: self.show_page(NAV_COURSES))
@@ -192,8 +193,7 @@ class MainWindow(QMainWindow):
         self._sync_course_filters()
         if self.stack.currentWidget() is self.course_detail and self.course_detail.course_id:
             self.course_detail.refresh()
-        if self.stack.currentWidget() is self.rewards:
-            self.rewards.refresh()
+        self.rewards.refresh()
 
     def open_session_dialog(self) -> None:
         self._run_session_dialog()

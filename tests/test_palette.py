@@ -10,7 +10,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 from studytracker.constants import (
     COURSE_PALETTE,
@@ -107,12 +107,13 @@ def test_course_dialog_shows_palette_custom_preview_and_unused_default(qapp) -> 
     qapp.processEvents()
     assert len(dialog._color_buttons) == 24
     assert dialog.custom_button.text() == "Custom…"
-    name, color, status = dialog.values()
+    payload = dialog.values()
+    name, color, status = payload["name"], payload["color"], payload["status"]
     assert color == PALETTE_HEX[2]
     assert dialog.preview_hex.text() == PALETTE_HEX[2]
     assert dialog.preview_swatch.color() == PALETTE_HEX[2]
     dialog._apply_color("#1a2b3c")
-    assert dialog.values()[1] == "#1A2B3C"
+    assert dialog.values()["color"] == "#1A2B3C"
     assert dialog.preview_hex.text() == "#1A2B3C"
     assert dialog.preview_swatch.color() == "#1A2B3C"
     assert all(not button.isChecked() for button in dialog._color_buttons)
@@ -125,9 +126,16 @@ def test_edit_course_dialog_prefills_name_and_custom_colour(qapp) -> None:
         name="Organic Chemistry",
         color="#C0FFEE",
         status="Retake",
+        target_period="Winter",
+        target_year=2027,
     )
     assert dialog.windowTitle() == "Edit course"
-    assert dialog.values() == ("Organic Chemistry", "#C0FFEE", "Retake")
+    payload = dialog.values()
+    assert payload["name"] == "Organic Chemistry"
+    assert payload["color"] == "#C0FFEE"
+    assert payload["status"] == "Not passed yet"
+    assert payload["target_period"] == "Winter"
+    assert payload["target_year"] == 2027
     dialog.close()
 
 
@@ -168,6 +176,42 @@ def test_course_repo_edit_refreshes_detail_and_overview(qapp, tmp_path: Path, mo
     qapp.processEvents()
     assert listing.table.item(0, 1).text() == "Organic Chemistry II"
     detail.close()
+    listing.close()
+    db.close()
+
+
+def test_courses_list_delete_removes_course_and_sessions(qapp, tmp_path: Path, monkeypatch) -> None:
+    db = Database(tmp_path / "delete-course.db")
+    keep = db.add_course("Thermodynamics", "#8F3D4C")
+    gone = db.add_course("Organic Chemistry", "#3B628F")
+    db.add_session(keep.id, "Winter", 2026, "2026-10-06", "09:00", "11:00", 2, "Rankine")
+    db.add_session(gone.id, "Winter", 2026, "2026-10-08", "10:00", "13:00", 4, "SN1")
+
+    listing = CoursesScreen(db)
+    listing.refresh()
+    listing.show()
+    qapp.processEvents()
+    assert listing.table.rowCount() == 2
+    actions = listing.table.cellWidget(0, 5)
+    labels = [button.text() for button in actions.findChildren(QPushButton)]
+    assert labels == ["Open", "Edit", "Delete"]
+
+    asked: list[str] = []
+
+    def fake_question(parent, title, text, *args, **kwargs):
+        asked.append(text)
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", fake_question)
+    listing._delete_course(gone.id)
+    qapp.processEvents()
+    assert asked == ["Delete the course “Organic Chemistry” and all of its sessions?"]
+    assert db.get_course(gone.id) is None
+    assert db.list_sessions(course_id=gone.id) == []
+    assert db.get_course(keep.id) is not None
+    assert len(db.list_sessions(course_id=keep.id)) == 1
+    assert listing.table.rowCount() == 1
+    assert listing.table.item(0, 1).text() == "Thermodynamics"
     listing.close()
     db.close()
 
