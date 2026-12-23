@@ -23,6 +23,7 @@ from studytracker.constants import (
     is_all_periods,
 )
 from studytracker.database import Database, DatabaseError
+from studytracker.icons import load_app_icon
 from studytracker.rewards import evaluate_rewards
 from studytracker.ui.courses import CourseDetailScreen, CoursesScreen
 from studytracker.ui.data_view import DataScreen
@@ -37,6 +38,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.db = db
         self.setWindowTitle("StudyTracker")
+        icon = load_app_icon()
+        if not icon.isNull():
+            self.setWindowIcon(icon)
         self.resize(1380, 900)
         self.setMinimumSize(1100, 740)
         self.setFont(academic_font(12))

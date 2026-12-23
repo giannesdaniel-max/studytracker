@@ -1,9 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec για StudyTracker."""
+"""PyInstaller spec for StudyTracker."""
 
 from PyInstaller.utils.hooks import collect_all
 
 datas, binaries, hiddenimports = collect_all("PySide6")
+datas += [("studytracker/assets", "studytracker/assets")]
 
 a = Analysis(
     ["studytracker/__main__.py"],
@@ -30,6 +31,7 @@ exe = EXE(
     upx=False,
     console=False,
     disable_windowed_traceback=False,
+    icon="studytracker/assets/studytracker.ico",
 )
 coll = COLLECT(
     exe,

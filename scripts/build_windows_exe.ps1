@@ -1,5 +1,5 @@
-# Δημιουργία αυτόνομου εκτελέσιμου StudyTracker για Windows.
-# Εκτέλεση από τη ρίζα του έργου:
+# Build a standalone StudyTracker executable for Windows.
+# Run from the repository root:
 #   powershell -ExecutionPolicy Bypass -File .\scripts\build_windows_exe.ps1
 
 $ErrorActionPreference = "Stop"
@@ -13,6 +13,11 @@ if (-not (Test-Path ".\.venv\Scripts\python.exe")) {
 & .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 & .\.venv\Scripts\python.exe -m pip install pyinstaller
 
-& .\.venv\Scripts\pyinstaller.exe --noconfirm --clean studytracker.spec
+$Icon = "studytracker\assets\studytracker.ico"
+if (-not (Test-Path $Icon)) {
+    throw "Missing $Icon. Run python scripts\generate_icon.py before building the executable."
+}
 
-Write-Host "Το εκτελέσιμο βρίσκεται στο dist\StudyTracker\StudyTracker.exe"
+& .\.venv\Scripts\pyinstaller.exe --noconfirm --clean --windowed --noconsole --name StudyTracker --icon "studytracker\assets\studytracker.ico" --add-data "studytracker\assets;studytracker\assets" --collect-all PySide6 --hidden-import studytracker studytracker\__main__.py
+
+Write-Host "The executable is at dist\StudyTracker\StudyTracker.exe"

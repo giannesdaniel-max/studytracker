@@ -29,6 +29,20 @@ python -m studytracker
 
 The database is stored at `%APPDATA%\StudyTracker\studytracker.db`.
 
+## Pin to Windows Taskbar
+
+1. From the repository root, create the Start Menu shortcut:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install_shortcut.ps1
+```
+
+Add `-Desktop` if you also want a Desktop shortcut. The installer uses `pythonw.exe`, so StudyTracker opens without a console window.
+
+2. Open Start, search `StudyTracker`, right-click the result, and choose **Pin to taskbar**.
+
+StudyTracker then launches from the Taskbar under its own academic icon.
+
 ## Linux / macOS installation
 
 ```bash
@@ -66,7 +80,7 @@ python scripts/seed_demo.py --db /tmp/studytracker-demo.db
 powershell -ExecutionPolicy Bypass -File .\scripts\build_windows_exe.ps1
 ```
 
-The result is created at `dist\StudyTracker\StudyTracker.exe`.
+The result is created at `dist\StudyTracker\StudyTracker.exe`. The build embeds `studytracker\assets\studytracker.ico` and includes the assets folder so the standalone executable keeps the same Taskbar icon.
 
 ## Effort model
 
