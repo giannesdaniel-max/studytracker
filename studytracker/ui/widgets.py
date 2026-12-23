@@ -1,11 +1,11 @@
-"""Επαναχρησιμοποιήσιμα στοιχεία διεπαφής."""
+"""Reusable interface widgets."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QFrame,
-    QHBoxLayout,
     QLabel,
     QPushButton,
     QSizePolicy,
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from studytracker.constants import COLOR_BRASS, COLOR_TEXT_MUTED
+from studytracker.timeutil import format_decimal
 
 
 def primary_button(text: str) -> QPushButton:
@@ -36,9 +36,31 @@ def danger_button(text: str) -> QPushButton:
     return button
 
 
+def ghost_button(text: str) -> QPushButton:
+    button = QPushButton(text)
+    button.setObjectName("GhostButton")
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setFlat(True)
+    return button
+
+
+def ghost_danger_button(text: str) -> QPushButton:
+    button = QPushButton(text)
+    button.setObjectName("GhostDangerButton")
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setFlat(True)
+    return button
+
+
 def section_title(text: str) -> QLabel:
     label = QLabel(text)
     label.setObjectName("SectionTitle")
+    return label
+
+
+def subsection_title(text: str) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("SubsectionTitle")
     return label
 
 
@@ -70,11 +92,14 @@ class StatCard(QFrame):
         self.value_label.setText(value)
         self.delta.setText(delta)
         if delta.startswith("+"):
-            self.delta.setStyleSheet(f"color: {COLOR_BRASS};")
+            tone = "positive"
         elif delta.startswith("−") or delta.startswith("-"):
-            self.delta.setStyleSheet("color: #C47A84;")
+            tone = "negative"
         else:
-            self.delta.setStyleSheet(f"color: {COLOR_TEXT_MUTED};")
+            tone = ""
+        self.delta.setProperty("tone", tone)
+        self.delta.style().unpolish(self.delta)
+        self.delta.style().polish(self.delta)
 
 
 class ColorSwatch(QWidget):
@@ -88,8 +113,6 @@ class ColorSwatch(QWidget):
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
-        from PySide6.QtGui import QColor, QPainter
-
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(QColor(self._color))
@@ -98,13 +121,40 @@ class ColorSwatch(QWidget):
         painter.end()
 
 
+class ColorChipButton(QPushButton):
+    def __init__(self, color_hex: str, tooltip: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._color = color_hex
+        self.setObjectName("ColorChip")
+        self.setFixedSize(28, 28)
+        self.setToolTip(tooltip)
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_selected(self, selected: bool) -> None:
+        self.setChecked(selected)
+        self.setProperty("selected", "true" if selected else "false")
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(QColor(self._color))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.drawRoundedRect(self.rect().adjusted(4, 4, -4, -4), 2, 2)
+        painter.end()
+
+
 def format_hours(value: float) -> str:
-    return f"{value:.1f} ω".replace(".", ",")
+    return f"{format_decimal(value)} h"
 
 
 def format_change(pct: float | None) -> str:
     if pct is None:
-        return "χωρίς προηγούμενη περίοδο"
+        return "no prior period"
     sign = "+" if pct > 0 else "−" if pct < 0 else ""
     magnitude = abs(pct)
-    return f"{sign}{magnitude:.0f}% έναντι προηγούμενης"
+    return f"{sign}{magnitude:.0f}% vs previous"

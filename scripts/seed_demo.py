@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Γεμίζει βάση επίδειξης. Δεν χρησιμοποιείται στην κανονική εκκίνηση."""
+"""Fill a demonstration database. Not used on a normal launch."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from studytracker.rewards import evaluate_rewards
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Δημιουργία βάσης επίδειξης StudyTracker")
-    parser.add_argument("--db", required=True, help="Διαδρομή αρχείου SQLite")
+    parser = argparse.ArgumentParser(description="Create a StudyTracker demonstration database")
+    parser.add_argument("--db", required=True, help="Path to the SQLite file")
     args = parser.parse_args()
     path = Path(args.db)
     if path.exists():
@@ -26,8 +26,8 @@ def main() -> None:
     db = Database(path)
     seed_demo(db)
     evaluate_rewards(db, persist=True)
-    print(f"Δημιουργήθηκε βάση επίδειξης: {path}")
-    print(f"Μαθήματα: {len(db.list_courses())}  Συνεδρίες: {len(db.list_sessions())}")
+    print(f"Created demonstration database: {path}")
+    print(f"Courses: {len(db.list_courses())}  Sessions: {len(db.list_sessions())}")
     db.close()
 
 

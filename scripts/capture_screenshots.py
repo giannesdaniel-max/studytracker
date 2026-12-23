@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Στιγμιότυπα οθόνης εκτός οθόνης για τεκμηρίωση και έλεγχο."""
+"""Offscreen screenshots for documentation and visual review."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def main() -> None:
     window.show()
     app.processEvents()
 
-    window.overview.set_filters("Όλες", 2026)
+    window.overview.set_filters("All", 2026)
     multi_day = None
     fallback_day = None
     for study_date, summary in sorted(window.overview._summaries.items()):
@@ -60,7 +60,7 @@ def main() -> None:
     app.processEvents()
     grab(window, out / "01-overview.png")
 
-    organic = db.get_course_by_name("Οργανική Χημεία")
+    organic = db.get_course_by_name("Organic Chemistry")
     assert organic is not None
     window.open_course(organic.id)
     app.processEvents()
@@ -71,16 +71,16 @@ def main() -> None:
         window,
         preset_course_id=organic.id,
         preset_date="2026-12-20",
-        preset_period="Χειμερινή",
+        preset_period="Winter",
         preset_year=2026,
     )
-    dialog.resize(540, 580)
+    dialog.resize(560, 500)
     dialog.show()
     app.processEvents()
     grab(dialog, out / "03-add-session.png")
     dialog.close()
 
-    window.show_page("Διακρίσεις")
+    window.show_page("Rewards")
     app.processEvents()
     grab(window, out / "04-rewards.png")
 

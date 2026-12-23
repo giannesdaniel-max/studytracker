@@ -1,4 +1,4 @@
-"""Εκκίνηση εφαρμογής StudyTracker."""
+"""StudyTracker application startup."""
 
 from __future__ import annotations
 

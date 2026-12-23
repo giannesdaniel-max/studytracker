@@ -1,4 +1,4 @@
-"""Καπνιστικές δοκιμές PySide6 χωρίς οθόνη."""
+"""Offscreen PySide6 smoke tests."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication
 from studytracker.database import Database
 from studytracker.demo_data import seed_demo
 from studytracker.ui.dialogs import SessionDialog
-from studytracker.ui.heatmap import ContributionHeatmap
+from studytracker.ui.heatmap import ContributionHeatmap, HeatmapLegend
 from studytracker.ui.main_window import MainWindow
 from studytracker.ui.theme import apply_theme
 from studytracker.ui.weekly_chart import WeeklyBarChart
@@ -37,6 +37,11 @@ def test_heatmap_and_chart_paint(qapp) -> None:
     assert not pixmap.isNull()
     assert pixmap.width() > 0
 
+    legend = HeatmapLegend(base_color="#8F3D4C")
+    legend.show()
+    qapp.processEvents()
+    assert not legend.grab().isNull()
+
     chart = WeeklyBarChart()
     chart.resize(400, 160)
     chart.set_bars(
@@ -54,25 +59,27 @@ def test_main_window_smoke(qapp, tmp_path: Path) -> None:
     window.resize(1380, 900)
     window.show()
     qapp.processEvents()
-    window.overview.set_filters("Όλες", 2026)
+    window.overview.set_filters("All", 2026)
     window.overview.select_day("2026-10-06")
     qapp.processEvents()
     assert window.overview.heatmap.year() == 2026
-    assert "Φαινόμενα" in window.overview.breakdown.meta.text() or window.overview.breakdown.title.text()
+    assert "Transport" in window.overview.breakdown.meta.text() or window.overview.breakdown.title.text()
+    assert window.overview.course_legend.layout().count() >= 2
 
-    window.show_page("Μαθήματα")
+    window.show_page("Courses")
     qapp.processEvents()
     assert window.courses.table.rowCount() >= 4
 
-    organic = db.get_course_by_name("Οργανική Χημεία")
+    organic = db.get_course_by_name("Organic Chemistry")
     assert organic is not None
     window.open_course(organic.id)
     qapp.processEvents()
     assert window.course_detail.history.rowCount() >= 2
+    assert window.course_detail.sessions.item(0, 0).text().count("/") == 2
 
-    window.show_page("Διακρίσεις")
+    window.show_page("Rewards")
     qapp.processEvents()
-    window.show_page("Δεδομένα")
+    window.show_page("Data")
     qapp.processEvents()
     assert "ui.db" in window.data.path_label.text()
 
@@ -82,6 +89,7 @@ def test_main_window_smoke(qapp, tmp_path: Path) -> None:
     payload = dialog.payload()
     assert payload["course_id"] == organic.id
     assert payload["study_date"] == "2026-12-20"
+    assert "Duration:" in dialog.duration_label.text()
     dialog.close()
     window.close()
     db.close()

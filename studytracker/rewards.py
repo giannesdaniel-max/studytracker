@@ -1,15 +1,15 @@
-"""Ακαδημαϊκές διακρίσεις, πρόοδος και ξεκλείδωμα."""
+"""Academic distinctions, progress, and unlocking."""
 
 from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Any
 
 from studytracker.database import Database
 from studytracker.models import RewardState, Session
-from studytracker.timeutil import now_iso, parse_iso_date
+from studytracker.timeutil import format_decimal, format_short_date, now_iso, parse_iso_date
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,18 +22,18 @@ class RewardDef:
 
 
 HOUR_MILESTONES = (
-    (10, "Πρώτο Βήμα"),
-    (25, "Σταθερός Ρυθμός"),
-    (50, "Ακαδημαϊκή Αφοσίωση"),
-    (100, "Βαθιά Προετοιμασία"),
-    (200, "Αριστεία Προσπάθειας"),
+    (10, "First Step"),
+    (25, "Steady Pace"),
+    (50, "Academic Devotion"),
+    (100, "Deep Preparation"),
+    (200, "Excellence of Effort"),
 )
 
 STREAKS = (3, 7, 14)
 PERIOD_DAY_MILESTONES = (
-    (10, "Χάλκινο Ημερολόγιο"),
-    (20, "Ασημένιο Ημερολόγιο"),
-    (30, "Χρυσό Ημερολόγιο"),
+    (10, "Bronze Calendar"),
+    (20, "Silver Calendar"),
+    (30, "Gold Calendar"),
 )
 
 
@@ -43,18 +43,18 @@ def reward_definitions() -> list[RewardDef]:
         defs.append(
             RewardDef(
                 key=f"hours_total_{hours}",
-                title=f"{title} · {hours}ω συνολικά",
-                description=f"Συγκέντρωση {hours} ωρών μελέτης στο σύνολο του αρχείου.",
-                category="Ώρες",
+                title=f"{title} · {hours} h overall",
+                description=f"Accumulate {hours} hours of study across the full record.",
+                category="Hours",
                 target=float(hours),
             )
         )
         defs.append(
             RewardDef(
                 key=f"hours_period_{hours}",
-                title=f"{title} · {hours}ω εξεταστικής",
-                description=f"Συγκέντρωση {hours} ωρών μελέτης σε μία εξεταστική περίοδο.",
-                category="Ώρες",
+                title=f"{title} · {hours} h in period",
+                description=f"Accumulate {hours} hours of study in a single examination period.",
+                category="Hours",
                 target=float(hours),
             )
         )
@@ -62,9 +62,9 @@ def reward_definitions() -> list[RewardDef]:
         defs.append(
             RewardDef(
                 key=f"streak_{days}",
-                title=f"Συνέχεια {days} ημερών",
-                description=f"Μελέτη σε {days} διαδοχικές ημερολογιακές ημέρες.",
-                category="Συνέπεια",
+                title=f"{days}-day continuity",
+                description=f"Study on {days} consecutive calendar days.",
+                category="Consistency",
                 target=float(days),
             )
         )
@@ -73,8 +73,8 @@ def reward_definitions() -> list[RewardDef]:
             RewardDef(
                 key=f"period_days_{days}",
                 title=title,
-                description=f"{days} ενεργές ημέρες διαβάσματος σε μία εξεταστική περίοδο.",
-                category="Συνέπεια",
+                description=f"{days} active study days in a single examination period.",
+                category="Consistency",
                 target=float(days),
             )
         )
@@ -82,30 +82,30 @@ def reward_definitions() -> list[RewardDef]:
         [
             RewardDef(
                 key="deep_session",
-                title="Βαθιά Συνεδρία",
-                description="Τέσσερις ή περισσότερες ώρες σε μία ημέρα με δυσκολία Δύσκολο ή Πολύ δύσκολο.",
-                category="Βάθος",
+                title="Deep Session",
+                description="Four or more hours in one day at Hard or Very Hard difficulty.",
+                category="Depth",
                 target=4.0,
             ),
             RewardDef(
                 key="marathon",
-                title="Μαραθώνιος",
-                description="Έξι ή περισσότερες ώρες μελέτης σε μία ημερολογιακή ημέρα.",
-                category="Βάθος",
+                title="Marathon",
+                description="Six or more hours of study on a single calendar day.",
+                category="Depth",
                 target=6.0,
             ),
             RewardDef(
                 key="course_mastery",
-                title="Κυριαρχία Μαθήματος",
-                description="Τριάντα ή περισσότερες ώρες σε ένα μάθημα.",
-                category="Βάθος",
+                title="Course Mastery",
+                description="Thirty or more hours devoted to a single course.",
+                category="Depth",
                 target=30.0,
             ),
             RewardDef(
                 key="multi_course_day",
-                title="Πολυθεματική Μέρα",
-                description="Μελέτη δύο ή περισσότερων μαθημάτων την ίδια ημέρα.",
-                category="Βάθος",
+                title="Multi-course Day",
+                description="Study two or more courses on the same day.",
+                category="Depth",
                 target=2.0,
             ),
         ]
@@ -180,7 +180,7 @@ def compute_progress(sessions: list[Session]) -> dict[str, float]:
 
 
 def evaluate_rewards(db: Database, *, persist: bool = True) -> tuple[list[RewardState], list[RewardState]]:
-    """Ενημερώνει την πρόοδο και επιστρέφει (όλες οι διακρίσεις, νέες ξεκλειδώσεις)."""
+    """Update progress and return (all distinctions, newly unlocked)."""
     sessions = db.list_sessions()
     progress_map = compute_progress(sessions)
     stored = db.list_reward_rows()
@@ -216,12 +216,25 @@ def evaluate_rewards(db: Database, *, persist: bool = True) -> tuple[list[Reward
 
 def format_progress_label(state: RewardState) -> str:
     if state.reward_key.startswith("hours_"):
-        return f"{state.progress:.1f} / {state.target:.0f} ώρες"
+        return f"{format_decimal(state.progress)} / {state.target:.0f} h"
     if state.reward_key.startswith("streak_") or state.reward_key.startswith("period_days_"):
-        return f"{int(state.progress)} / {int(state.target)} ημέρες"
+        return f"{int(state.progress)} / {int(state.target)} days"
     if state.reward_key == "multi_course_day":
-        return f"{int(state.progress)} / {int(state.target)} μαθήματα"
-    return f"{state.progress:.1f} / {state.target:.0f}"
+        return f"{int(state.progress)} / {int(state.target)} courses"
+    return f"{format_decimal(state.progress)} / {state.target:.0f}"
+
+
+def format_unlock_date(unlocked_at: str | None) -> str:
+    if not unlocked_at:
+        return ""
+    return format_short_date(unlocked_at)
+
+
+def format_completion_line(state: RewardState) -> str:
+    stamp = format_unlock_date(state.unlocked_at)
+    if stamp:
+        return f"Completed · {stamp}"
+    return "Completed"
 
 
 def progress_ratio(state: RewardState) -> float:

@@ -1,4 +1,4 @@
-"""Στατιστικά τύπου Screen Time, σύνολα ημέρας και δεδομένα θερμοχάρτη."""
+"""Screen Time-style statistics, daily totals, and heatmap data."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from studytracker.timeutil import parse_iso_date
 
 
 def percent_change(current: float, previous: float) -> float | None:
-    """Ποσοστιαία μεταβολή. Επιστρέφει None όταν η προηγούμενη τιμή είναι μηδέν και η τρέχουσα όχι."""
+    """Percentage change. Returns None when the previous value is zero and the current is not."""
     current_v = float(current)
     previous_v = float(previous)
     if previous_v == 0:
@@ -68,6 +68,47 @@ def filter_sessions(
     )
 
 
+def comparison_windows(
+    today: date,
+    *,
+    exam_year: int | None = None,
+) -> dict[str, date]:
+    """Screen Time comparison windows.
+
+    In the current year, compare week/month to date against the same span
+    of the previous period. A past year keeps full periods.
+    """
+    week_start, week_end_full = week_bounds(today)
+    month_start, month_end_full = month_bounds(today)
+    prev_week_start = week_start - timedelta(days=7)
+    prev_month_start, prev_month_end_full = previous_month_bounds(today)
+    current_view = exam_year is None or int(exam_year) == today.year
+
+    if current_view:
+        week_end = today
+        prev_week_end = prev_week_start + timedelta(days=today.weekday())
+        month_end = today
+        prev_day = min(today.day, prev_month_end_full.day)
+        prev_month_end = prev_month_start.replace(day=prev_day)
+    else:
+        week_end = week_end_full
+        prev_week_end = week_start - timedelta(days=1)
+        month_end = month_end_full
+        prev_month_end = prev_month_end_full
+
+    return {
+        "week_start": week_start,
+        "week_end": week_end,
+        "prev_week_start": prev_week_start,
+        "prev_week_end": prev_week_end,
+        "month_start": month_start,
+        "month_end": month_end,
+        "prev_month_start": prev_month_start,
+        "prev_month_end": prev_month_end,
+        "week_end_full": week_end_full,
+    }
+
+
 def overview_stats(
     db: Database,
     *,
@@ -80,16 +121,16 @@ def overview_stats(
     total_hours = round(sum(s.duration_hours for s in sessions), 2)
     active_days = len({s.study_date for s in sessions})
 
-    week_start, week_end = week_bounds(today)
-    prev_week_start = week_start - timedelta(days=7)
-    prev_week_end = week_start - timedelta(days=1)
-    hours_week = hours_in_range(sessions, week_start, week_end)
-    hours_prev_week = hours_in_range(sessions, prev_week_start, prev_week_end)
-
-    month_start, month_end = month_bounds(today)
-    prev_month_start, prev_month_end = previous_month_bounds(today)
-    hours_month = hours_in_range(sessions, month_start, month_end)
-    hours_prev_month = hours_in_range(sessions, prev_month_start, prev_month_end)
+    windows = comparison_windows(today, exam_year=exam_year)
+    week_start = windows["week_start"]
+    hours_week = hours_in_range(sessions, windows["week_start"], windows["week_end"])
+    hours_prev_week = hours_in_range(
+        sessions, windows["prev_week_start"], windows["prev_week_end"]
+    )
+    hours_month = hours_in_range(sessions, windows["month_start"], windows["month_end"])
+    hours_prev_month = hours_in_range(
+        sessions, windows["prev_month_start"], windows["prev_month_end"]
+    )
 
     weekly_bars = []
     for offset in range(7):

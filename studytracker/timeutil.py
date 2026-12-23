@@ -1,4 +1,4 @@
-"""Επικύρωση ωρών σε βήματα μισής ώρας και υπολογισμός διάρκειας."""
+"""Half-hour time validation, duration, and English display formatting."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class TimeValidationError(ValueError):
-    """Μη έγκυρη ώρα ή διάρκεια συνεδρίας."""
+    """Invalid session time or duration."""
 
 
 def is_half_hour(value: str) -> bool:
@@ -22,7 +22,7 @@ def is_half_hour(value: str) -> bool:
 def parse_hhmm(value: str) -> time:
     if not is_half_hour(value):
         raise TimeValidationError(
-            "Η ώρα πρέπει να είναι σε μορφή ΩΩ:ΛΛ και αυστηρά σε :00 ή :30."
+            "Time must use HH:MM and fall strictly on :00 or :30."
         )
     hour, minute = value.split(":")
     return time(int(hour), int(minute))
@@ -38,29 +38,66 @@ def duration_hours(start_time: str, end_time: str) -> float:
     end_m = minutes_from_midnight(end_time)
     delta = end_m - start_m
     if delta <= 0:
-        raise TimeValidationError("Η ώρα λήξης πρέπει να είναι μεταγενέστερη της έναρξης.")
+        raise TimeValidationError("The end time must be later than the start time.")
     if delta % 30 != 0:
-        raise TimeValidationError("Η διάρκεια πρέπει να είναι σε βήματα 0,5 ωρών.")
+        raise TimeValidationError("Duration must use 0.5 hour steps.")
     return delta / 60.0
 
 
 def parse_iso_date(value: str) -> date:
     if not _DATE_RE.fullmatch(value or ""):
-        raise TimeValidationError("Η ημερομηνία πρέπει να είναι σε μορφή ΕΕΕΕ-ΜΜ-ΗΗ.")
+        raise TimeValidationError("The date must use YYYY-MM-DD.")
     try:
         return date.fromisoformat(value)
     except ValueError as exc:
-        raise TimeValidationError("Μη έγκυρη ημερομηνία.") from exc
+        raise TimeValidationError("Invalid date.") from exc
+
+
+def parse_display_date(value: date | datetime | str) -> date:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    text = (value or "").strip()
+    if "T" in text:
+        text = text.split("T", 1)[0]
+    elif " " in text:
+        text = text.split(" ", 1)[0]
+    return parse_iso_date(text)
+
+
+def format_long_date(value: date | str) -> str:
+    from studytracker.constants import MONTH_LABELS_FULL, WEEKDAY_LABELS_FULL
+
+    parsed = parse_display_date(value)
+    weekday = WEEKDAY_LABELS_FULL[parsed.weekday()]
+    month = MONTH_LABELS_FULL[parsed.month - 1]
+    return f"{weekday}, {parsed.day} {month} {parsed.year}"
 
 
 def format_greek_date(value: date | str) -> str:
-    from studytracker.constants import MONTH_LABELS_FULL, WEEKDAY_LABELS_FULL
+    """Compatibility alias for the long academic date."""
+    return format_long_date(value)
 
-    if isinstance(value, str):
-        value = parse_iso_date(value)
-    weekday = WEEKDAY_LABELS_FULL[value.weekday()]
-    month = MONTH_LABELS_FULL[value.month - 1]
-    return f"{weekday}, {value.day} {month} {value.year}"
+
+def format_table_date(value: date | str) -> str:
+    parsed = parse_display_date(value)
+    return f"{parsed.day:02d}/{parsed.month:02d}/{parsed.year:04d}"
+
+
+def format_short_date(value: date | datetime | str) -> str:
+    from studytracker.constants import MONTH_LABELS_SHORT
+
+    parsed = parse_display_date(value)
+    return f"{parsed.day} {MONTH_LABELS_SHORT[parsed.month - 1]} {parsed.year}"
+
+
+def format_short_greek_date(value: date | datetime | str) -> str:
+    return format_short_date(value)
+
+
+def format_decimal(value: float, digits: int = 1) -> str:
+    return f"{float(value):.{digits}f}"
 
 
 def today_iso() -> str:

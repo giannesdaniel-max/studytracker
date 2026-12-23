@@ -1,4 +1,4 @@
-"""Εξαγωγή, εισαγωγή και προστασία CSV."""
+"""Export, import, and CSV safety."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def test_csv_formula_injection_safety() -> None:
     assert sanitize_csv_cell("+1+1") == "'+1+1"
     assert sanitize_csv_cell("-2+3") == "'-2+3"
     assert sanitize_csv_cell("@SUM(A1)") == "'@SUM(A1)"
-    assert sanitize_csv_cell("ασφαλές κείμενο") == "ασφαλές κείμενο"
+    assert sanitize_csv_cell("safe text") == "safe text"
 
 
 def test_json_roundtrip(populated: Database, tmp_path: Path) -> None:
@@ -24,7 +24,7 @@ def test_json_roundtrip(populated: Database, tmp_path: Path) -> None:
     assert len(restored.list_courses()) == len(populated.list_courses())
     assert len(restored.list_sessions()) == len(populated.list_sessions())
     names = {course.name for course in restored.list_courses()}
-    assert "Οργανική Χημεία" in names
+    assert "Organic Chemistry" in names
     restored.close()
 
 
@@ -32,12 +32,12 @@ def test_csv_export_contains_headers_and_rows(populated: Database, tmp_path: Pat
     path = tmp_path / "sessions.csv"
     export_csv(populated, path)
     text = path.read_text(encoding="utf-8-sig")
-    assert "ημερομηνια" in text
-    assert "Φαινόμενα Μεταφοράς 2" in text
-    course = populated.get_course_by_name("Θερμοδυναμική")
+    assert "date" in text
+    assert "Transport Phenomena II" in text
+    course = populated.get_course_by_name("Thermodynamics")
     assert course is not None
     populated.add_session(
-        course.id, "Χειμερινή", 2026, "2026-12-20", "09:00", "10:00", 1, "=1+1"
+        course.id, "Winter", 2026, "2026-12-20", "09:00", "10:00", 1, "=1+1"
     )
     export_csv(populated, path)
     text = path.read_text(encoding="utf-8-sig")

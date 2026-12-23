@@ -1,10 +1,10 @@
-"""Διάλογοι καταχώρισης συνεδρίας και μαθήματος."""
+"""Dialogs for logging a session and creating a course."""
 
 from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -23,15 +23,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from studytracker.constants import COURSE_PALETTE, COURSE_STATUSES, DIFFICULTY_LABELS, EXAM_PERIODS
+from studytracker.constants import (
+    COURSE_PALETTE,
+    COURSE_STATUSES,
+    DEFAULT_EXAM_PERIOD,
+    DIFFICULTY_LABELS,
+    EXAM_PERIODS,
+    normalize_exam_period,
+)
 from studytracker.database import Database, DatabaseError
 from studytracker.models import Session
-from studytracker.timeutil import HALF_HOUR_TIMES, TimeValidationError, duration_hours
-from studytracker.ui.widgets import muted_label, primary_button, secondary_button
+from studytracker.timeutil import HALF_HOUR_TIMES, TimeValidationError, duration_hours, format_decimal
+from studytracker.ui.widgets import ColorChipButton, muted_label, primary_button, secondary_button
 
 
 class CourseDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None, *, title: str = "Νέο μάθημα") -> None:
+    def __init__(self, parent: QWidget | None = None, *, title: str = "New course") -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
@@ -41,52 +48,38 @@ class CourseDialog(QDialog):
         layout = QVBoxLayout(self)
         form = QFormLayout()
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("π.χ. Φαινόμενα Μεταφοράς 2")
+        self.name_edit.setPlaceholderText("e.g. Transport Phenomena II")
         self.status_combo = QComboBox()
         self.status_combo.addItems(COURSE_STATUSES)
-        form.addRow("Όνομα", self.name_edit)
-        form.addRow("Κατάσταση", self.status_combo)
+        form.addRow("Name", self.name_edit)
+        form.addRow("Status", self.status_combo)
         layout.addLayout(form)
 
-        layout.addWidget(muted_label("Χρώμα μαθήματος"))
+        layout.addWidget(muted_label("Course colour"))
         colors = QHBoxLayout()
-        self._color_buttons: list[QPushButton] = []
+        self._color_buttons: list[ColorChipButton] = []
         for name, hex_color in COURSE_PALETTE:
-            button = QPushButton()
-            button.setFixedSize(28, 28)
-            button.setToolTip(name)
-            button.setCheckable(True)
-            button.setStyleSheet(
-                f"background-color: {hex_color}; border: 1px solid #2A2F3A; border-radius: 3px;"
-            )
+            button = ColorChipButton(hex_color, name)
             button.clicked.connect(lambda _=False, c=hex_color, b=button: self._pick_color(c, b))
             colors.addWidget(button)
             self._color_buttons.append(button)
         colors.addStretch()
         layout.addLayout(colors)
-        self._color_buttons[0].setChecked(True)
-        self._color_buttons[0].setStyleSheet(
-            f"background-color: {self._color}; border: 2px solid #B8924A; border-radius: 3px;"
-        )
+        self._color_buttons[0].set_selected(True)
 
         buttons = QDialogButtonBox()
-        save = primary_button("Αποθήκευση")
-        cancel = secondary_button("Ακύρωση")
+        save = primary_button("Save")
+        cancel = secondary_button("Cancel")
         buttons.addButton(save, QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.addButton(cancel, QDialogButtonBox.ButtonRole.RejectRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
-    def _pick_color(self, color: str, chosen: QPushButton) -> None:
+    def _pick_color(self, color: str, chosen: ColorChipButton) -> None:
         self._color = color
-        for button, (_, hex_color) in zip(self._color_buttons, COURSE_PALETTE):
-            border = "#B8924A" if button is chosen else "#2A2F3A"
-            width = 2 if button is chosen else 1
-            button.setChecked(button is chosen)
-            button.setStyleSheet(
-                f"background-color: {hex_color}; border: {width}px solid {border}; border-radius: 3px;"
-            )
+        for button in self._color_buttons:
+            button.set_selected(button is chosen)
 
     def values(self) -> tuple[str, str, str]:
         return self.name_edit.text().strip(), self._color, self.status_combo.currentText()
@@ -107,25 +100,27 @@ class SessionDialog(QDialog):
         super().__init__(parent)
         self.db = db
         self.session = session
-        self.setWindowTitle("Επεξεργασία συνεδρίας" if session else "Καταχώριση Διαβάσματος")
+        self.setWindowTitle("Edit session" if session else "Log Study")
         self.setModal(True)
-        self.resize(520, 560)
+        self.resize(560, 500)
 
         layout = QVBoxLayout(self)
-        heading = QLabel("Επεξεργασία συνεδρίας" if session else "Καταχώριση Διαβάσματος")
+        heading = QLabel("Edit session" if session else "Log Study")
         heading.setObjectName("SectionTitle")
         layout.addWidget(heading)
-        layout.addWidget(muted_label("Οι ώρες καταχωρίζονται σε βήματα μισής ώρας. Επιτρέπεται αναδρομική ημερομηνία."))
+        layout.addWidget(muted_label("Times are entered in half-hour steps. Backdated entries are allowed."))
 
         form = QFormLayout()
+        form.setVerticalSpacing(10)
+        form.setHorizontalSpacing(12)
         course_row = QHBoxLayout()
         self.course_combo = QComboBox()
         self._reload_courses(preset_course_id or (session.course_id if session else None))
-        new_course = secondary_button("+ Νέο μάθημα")
+        new_course = secondary_button("+ New Course")
         new_course.clicked.connect(self._create_course)
         course_row.addWidget(self.course_combo, 1)
         course_row.addWidget(new_course)
-        form.addRow("Μάθημα", course_row)
+        form.addRow("Course", course_row)
 
         period_row = QHBoxLayout()
         self.period_combo = QComboBox()
@@ -134,14 +129,14 @@ class SessionDialog(QDialog):
         self.year_spin.setRange(1990, 2100)
         period_row.addWidget(self.period_combo, 1)
         period_row.addWidget(self.year_spin)
-        form.addRow("Εξεταστική / Έτος", period_row)
+        form.addRow("Period / Year", period_row)
 
         self.date_edit = QDateEdit()
         self.date_edit.setCalendarPopup(True)
         self.date_edit.setDisplayFormat("dd/MM/yyyy")
         self.date_edit.setMaximumDate(QDate.currentDate().addYears(1))
         self.date_edit.setMinimumDate(QDate(1990, 1, 1))
-        form.addRow("Ημερομηνία", self.date_edit)
+        form.addRow("Date", self.date_edit)
 
         time_row = QHBoxLayout()
         self.start_combo = QComboBox()
@@ -150,15 +145,15 @@ class SessionDialog(QDialog):
         self.end_combo.addItems(HALF_HOUR_TIMES)
         self.start_combo.currentTextChanged.connect(self._refresh_duration)
         self.end_combo.currentTextChanged.connect(self._refresh_duration)
-        time_row.addWidget(QLabel("Έναρξη"))
+        time_row.addWidget(QLabel("Start"))
         time_row.addWidget(self.start_combo)
-        time_row.addWidget(QLabel("Λήξη"))
+        time_row.addWidget(QLabel("End"))
         time_row.addWidget(self.end_combo)
-        form.addRow("Ώρες", time_row)
-
-        self.duration_label = QLabel("Διάρκεια: —")
-        self.duration_label.setObjectName("Muted")
-        form.addRow("", self.duration_label)
+        self.duration_label = QLabel("Duration: —")
+        self.duration_label.setObjectName("DurationLabel")
+        time_row.addWidget(self.duration_label)
+        time_row.addStretch()
+        form.addRow("Hours", time_row)
 
         diff_row = QHBoxLayout()
         self.diff_group = QButtonGroup(self)
@@ -171,18 +166,21 @@ class SessionDialog(QDialog):
             self.diff_group.addButton(button, value)
             diff_row.addWidget(button)
             self._diff_buttons[value] = button
-        form.addRow("Δυσκολία", diff_row)
+        form.addRow("Difficulty", diff_row)
 
         self.notes_edit = QTextEdit()
-        self.notes_edit.setPlaceholderText("Τι διάβασα")
+        self.notes_edit.setPlaceholderText(
+            "e.g. Ch. 4 — Heat transfer coefficients, problems 1–5"
+        )
         self.notes_edit.setFixedHeight(110)
-        form.addRow("Τι διάβασα", self.notes_edit)
+        form.addRow("Notes", self.notes_edit)
         layout.addLayout(form)
+        layout.addStretch()
 
         buttons = QHBoxLayout()
         buttons.addStretch()
-        cancel = secondary_button("Ακύρωση")
-        save = primary_button("Αποθήκευση")
+        cancel = secondary_button("Cancel")
+        save = primary_button("Save")
         cancel.clicked.connect(self.reject)
         save.clicked.connect(self._submit)
         buttons.addWidget(cancel)
@@ -211,7 +209,8 @@ class SessionDialog(QDialog):
     ) -> None:
         today = date.today()
         if session:
-            self.period_combo.setCurrentText(session.exam_period)
+            period = normalize_exam_period(session.exam_period) or DEFAULT_EXAM_PERIOD
+            self.period_combo.setCurrentText(period)
             self.year_spin.setValue(session.exam_year)
             qdate = QDate.fromString(session.study_date, "yyyy-MM-dd")
             self.date_edit.setDate(qdate)
@@ -221,7 +220,9 @@ class SessionDialog(QDialog):
             self.notes_edit.setPlainText(session.notes)
             return
 
-        period = preset_period if preset_period in EXAM_PERIODS else "Χειμερινή"
+        period = normalize_exam_period(preset_period) if preset_period else None
+        if period not in EXAM_PERIODS:
+            period = DEFAULT_EXAM_PERIOD
         self.period_combo.setCurrentText(period)
         self.year_spin.setValue(preset_year or today.year)
         if preset_date:
@@ -240,39 +241,59 @@ class SessionDialog(QDialog):
         try:
             course = self.db.add_course(name, color, status)
         except DatabaseError as exc:
-            QMessageBox.warning(self, "Μάθημα", str(exc))
+            QMessageBox.warning(self, "Course", str(exc))
             return
         self._reload_courses(course.id)
 
     def _refresh_duration(self) -> None:
         try:
             hours = duration_hours(self.start_combo.currentText(), self.end_combo.currentText())
-            text = f"{hours:.1f}".replace(".", ",")
-            self.duration_label.setText(f"Διάρκεια: {text} ώρες")
+            self.duration_label.setText(f"Duration: {format_decimal(hours)} h")
         except TimeValidationError:
-            self.duration_label.setText("Διάρκεια: μη έγκυρο διάστημα")
+            self.duration_label.setText("Duration: invalid interval")
+
+    def _study_date(self) -> str:
+        qdate = self.date_edit.date()
+        return f"{qdate.year():04d}-{qdate.month():02d}-{qdate.day():02d}"
 
     def _submit(self) -> None:
         if self.course_combo.currentData() is None:
-            QMessageBox.warning(self, "Καταχώριση", "Δημιουργήστε πρώτα ένα μάθημα.")
+            QMessageBox.warning(self, "Log Study", "Create a course first.")
             return
         if self.diff_group.checkedId() < 1:
-            QMessageBox.warning(self, "Καταχώριση", "Επιλέξτε επίπεδο δυσκολίας.")
+            QMessageBox.warning(self, "Log Study", "Select a difficulty level.")
             return
         try:
             duration_hours(self.start_combo.currentText(), self.end_combo.currentText())
         except TimeValidationError as exc:
-            QMessageBox.warning(self, "Καταχώριση", str(exc))
+            QMessageBox.warning(self, "Log Study", str(exc))
             return
+        overlaps = self.db.find_overlapping_sessions(
+            self._study_date(),
+            self.start_combo.currentText(),
+            self.end_combo.currentText(),
+            exclude_id=self.session.id if self.session else None,
+        )
+        if overlaps:
+            details = "; ".join(
+                f"{item.course_name} {item.start_time}–{item.end_time}" for item in overlaps
+            )
+            answer = QMessageBox.question(
+                self,
+                "Overlapping hours",
+                "This interval overlaps an existing session on the same day:\n"
+                f"{details}\n\nSave anyway?",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         self.accept()
 
     def payload(self) -> dict:
-        qdate = self.date_edit.date()
         return {
             "course_id": int(self.course_combo.currentData()),
             "exam_period": self.period_combo.currentText(),
             "exam_year": int(self.year_spin.value()),
-            "study_date": f"{qdate.year():04d}-{qdate.month():02d}-{qdate.day():02d}",
+            "study_date": self._study_date(),
             "start_time": self.start_combo.currentText(),
             "end_time": self.end_combo.currentText(),
             "difficulty": int(self.diff_group.checkedId()),

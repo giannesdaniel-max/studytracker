@@ -1,23 +1,23 @@
 # StudyTracker
 
-Ακαδημαϊκό ημερολόγιο μελέτης για πανεπιστημιακές εξεταστικές. Καταγράφει συνεδρίες διαβάσματος ανά μάθημα και εξεταστική περίοδο, υπολογίζει σταθμισμένη προσπάθεια και εμφανίζει θερμοχάρτη συνεισφοράς τύπου GitHub.
+An academic study ledger for university examination periods. It records study sessions by course and sitting, computes weighted effort, and shows a GitHub-style contribution heatmap.
 
-Η εφαρμογή είναι τοπική εφαρμογή επιφάνειας εργασίας σε Python (PySide6 + SQLite). Όλα τα κείμενα διεπαφής είναι στα Ελληνικά.
+The application is a local desktop program in Python (PySide6 + SQLite). All interface text is in English.
 
-## Δυνατότητες
+## Features
 
-- Επισκόπηση με στατιστικά ωρών, εβδομαδιαίο ραβδόγραμμα και θερμοχάρτη έτους
-- Διαχωρισμός χρωμάτων όταν την ίδια ημέρα μελετώνται περισσότερα μαθήματα
-- Ανάλυση ημέρας με αριθμό ημέρας διαβάσματος, επεξεργασία και αναδρομική καταχώριση
-- Μαθήματα με ιστορικό ανά εξεταστική (`Χειμερινή`, `Εαρινή`, `Σεπτεμβρίου`) και μνήμη επανεξέτασης
-- Διακρίσεις προόδου με σφραγίδες και γραμμές προόδου
-- Εξαγωγή JSON/CSV, εισαγωγή αντιγράφου και χειροκίνητο αντίγραφο SQLite
+- Overview with hour statistics, a weekly bar chart, and a year heatmap
+- Split colours when more than one course is studied on the same day
+- Day breakdown with study-day numbering, editing, and backdated entry
+- Courses with history by sitting (`Winter`, `Spring`, `September`) and retake memory
+- Progress distinctions with seals and progress lines
+- JSON/CSV export, backup import, and a manual SQLite copy
 
-Η κανονική εκκίνηση δημιουργεί κενή βάση. Τα δεδομένα επίδειξης υπάρχουν μόνο για δοκιμές και στιγμιότυπα.
+A normal launch creates an empty database. Demonstration data exists only for tests and screenshots.
 
-## Εγκατάσταση στα Windows (PowerShell)
+## Windows installation (PowerShell)
 
-Απαιτείται Python 3.12.
+Python 3.12 is required.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -27,9 +27,9 @@ pip install -r requirements.txt
 python -m studytracker
 ```
 
-Η βάση αποθηκεύεται στο `%APPDATA%\StudyTracker\studytracker.db`.
+The database is stored at `%APPDATA%\StudyTracker\studytracker.db`.
 
-## Εγκατάσταση σε Linux / macOS
+## Linux / macOS installation
 
 ```bash
 python3.12 -m venv .venv
@@ -39,42 +39,42 @@ pip install -r requirements.txt
 python -m studytracker
 ```
 
-Σε Linux η βάση αποθηκεύεται στο `~/.local/share/StudyTracker/studytracker.db`.
+On Linux the database is stored at `~/.local/share/StudyTracker/studytracker.db`.
 
-## Δοκιμές
+## Tests
 
 ```bash
 pip install -r requirements.txt
 pytest
 ```
 
-Για στιγμιότυπα εκτός οθόνης:
+For offscreen screenshots:
 
 ```bash
 QT_QPA_PLATFORM=offscreen python scripts/capture_screenshots.py
 ```
 
-Για βάση επίδειξης:
+For a demonstration database:
 
 ```bash
 python scripts/seed_demo.py --db /tmp/studytracker-demo.db
 ```
 
-## Εκτελέσιμο Windows
+## Windows executable
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\build_windows_exe.ps1
 ```
 
-Το αποτέλεσμα δημιουργείται στο `dist\StudyTracker\StudyTracker.exe`.
+The result is created at `dist\StudyTracker\StudyTracker.exe`.
 
-## Μοντέλο προσπάθειας
+## Effort model
 
-Η διάρκεια κάθε συνεδρίας υπολογίζεται σε βήματα 0,5 ωρών. Η προσπάθεια ισούται με `ώρες × συντελεστή δυσκολίας`:
+Each session duration is counted in 0.5 hour steps. Effort equals `hours × difficulty factor`:
 
-- Εύκολο: 1,0
-- Μέτριο: 1,2
-- Δύσκολο: 1,45
-- Πολύ δύσκολο: 1,7
+- Easy: 1.0
+- Medium: 1.2
+- Hard: 1.45
+- Very Hard: 1.7
 
-Η ημερήσια σκίαση του θερμοχάρτη ακολουθεί τα όρια 2,0 / 4,5 / 7,5.
+Daily heatmap shading follows the thresholds 2.0 / 4.5 / 7.5.

@@ -1,4 +1,4 @@
-"""Διαδρομές δεδομένων εφαρμογής."""
+"""Application data paths."""
 
 from __future__ import annotations
 

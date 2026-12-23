@@ -1,4 +1,4 @@
-"""Εξαγωγή, εισαγωγή και ασφαλές CSV."""
+"""Export, import, and formula-safe CSV."""
 
 from __future__ import annotations
 
@@ -12,15 +12,15 @@ from studytracker.database import Database
 from studytracker.rewards import evaluate_rewards
 
 CSV_HEADERS = (
-    "ημερομηνια",
-    "μαθημα",
-    "εξεταστικη",
-    "ετος",
-    "εναρξη",
-    "ληξη",
-    "ωρες",
-    "δυσκολια",
-    "σημειωσεις",
+    "date",
+    "course",
+    "exam_period",
+    "year",
+    "start",
+    "end",
+    "hours",
+    "difficulty",
+    "notes",
 )
 
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -78,11 +78,11 @@ def export_csv(db: Database, destination: str | Path) -> Path:
 def import_json(db: Database, source: str | Path) -> None:
     payload = json.loads(Path(source).read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
-        raise ValueError("Το αρχείο αντιγράφου δεν είναι έγκυρο.")
+        raise ValueError("The backup file is not valid.")
     courses = payload.get("courses")
     sessions = payload.get("sessions")
     if not isinstance(courses, list) or not isinstance(sessions, list):
-        raise ValueError("Το αντίγραφο πρέπει να περιέχει μαθήματα και συνεδρίες.")
+        raise ValueError("The backup must contain courses and sessions.")
     db.replace_all(courses, sessions, payload.get("rewards") or [])
     evaluate_rewards(db, persist=True)
 
