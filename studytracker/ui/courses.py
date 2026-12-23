@@ -119,7 +119,7 @@ class CoursesScreen(QWidget):
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0, 48)
-        self.table.setColumnWidth(5, 128)
+        self.table.setColumnWidth(5, 188)
         self.table.cellDoubleClicked.connect(self._open_row)
         root.addWidget(self.table, 1)
 
@@ -197,14 +197,17 @@ class CoursesScreen(QWidget):
             action_layout.setSpacing(2)
             open_btn = ghost_button("Open")
             edit_btn = ghost_button("Edit")
+            delete_btn = ghost_danger_button("Delete")
             open_btn.clicked.connect(lambda _=False, cid=course.id: self.courseOpened.emit(cid))
             edit_btn.clicked.connect(lambda _=False, cid=course.id: self._edit_course(cid))
+            delete_btn.clicked.connect(lambda _=False, cid=course.id: self._delete_course(cid))
             action_layout.addWidget(open_btn)
             action_layout.addWidget(edit_btn)
+            action_layout.addWidget(delete_btn)
             self.table.setCellWidget(row, 5, actions)
             self.table.setRowHeight(row, 40)
         self.table.setColumnWidth(0, 48)
-        self.table.setColumnWidth(5, 128)
+        self.table.setColumnWidth(5, 188)
 
     def _open_row(self, row: int, _column: int) -> None:
         item = self.table.item(row, 1)
@@ -219,6 +222,25 @@ class CoursesScreen(QWidget):
         payload = dialog.values()
         try:
             _apply_course_dialog(self.db, None, payload)
+        except DatabaseError as exc:
+            QMessageBox.warning(self, "Course", str(exc))
+            return
+        self.refresh()
+        self.coursesChanged.emit()
+
+    def _delete_course(self, course_id: int) -> None:
+        course = self.db.get_course(course_id)
+        if course is None:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Delete course",
+            f"Delete the course “{course.name}” and all of its sessions?",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.db.delete_course(course_id)
         except DatabaseError as exc:
             QMessageBox.warning(self, "Course", str(exc))
             return

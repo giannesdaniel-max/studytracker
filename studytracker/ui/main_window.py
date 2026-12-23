@@ -193,8 +193,7 @@ class MainWindow(QMainWindow):
         self._sync_course_filters()
         if self.stack.currentWidget() is self.course_detail and self.course_detail.course_id:
             self.course_detail.refresh()
-        if self.stack.currentWidget() is self.rewards:
-            self.rewards.refresh()
+        self.rewards.refresh()
 
     def open_session_dialog(self) -> None:
         self._run_session_dialog()
