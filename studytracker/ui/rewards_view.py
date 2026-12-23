@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QProgressBar,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -32,6 +33,7 @@ class RewardCard(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Card")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(6)
@@ -132,6 +134,8 @@ class RewardsScreen(QWidget):
             grid = QGridLayout(grid_host)
             grid.setContentsMargins(0, 4, 0, 8)
             grid.setSpacing(12)
+            for col in range(3):
+                grid.setColumnStretch(col, 1)
             for index, state in enumerate(section_states):
                 card = RewardCard()
                 card.apply_state(state)

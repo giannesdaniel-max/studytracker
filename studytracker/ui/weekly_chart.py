@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from studytracker.constants import (
     COLOR_BORDER,
@@ -25,9 +25,11 @@ class WeeklyBarChart(QWidget):
         self._bars: list[dict] = []
         self._hover_index: int | None = None
         self._bar_rects: list[QRectF] = []
-        self.setMinimumHeight(148)
-        self.setMaximumHeight(168)
+        self.setMinimumHeight(132)
+        self.setMaximumHeight(140)
+        self.setFixedHeight(136)
         self.setMinimumWidth(280)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
 
     def set_bars(self, bars: list[dict]) -> None:

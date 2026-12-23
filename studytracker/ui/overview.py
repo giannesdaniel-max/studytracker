@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -93,19 +93,25 @@ class OverviewScreen(QWidget):
 
         chart_panel = QFrame()
         chart_panel.setObjectName("Panel")
+        chart_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        chart_panel.setFixedHeight(168)
         chart_layout = QVBoxLayout(chart_panel)
-        chart_layout.setContentsMargins(12, 10, 12, 10)
+        chart_layout.setContentsMargins(12, 6, 12, 6)
+        chart_layout.setSpacing(2)
         chart_layout.addWidget(muted_label("Weekly hours"))
         self.chart = WeeklyBarChart()
+        self.chart.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         chart_layout.addWidget(self.chart)
         root.addWidget(chart_panel)
 
         splitter = QSplitter()
+        splitter.setMinimumHeight(320)
         heat_panel = QFrame()
         heat_panel.setObjectName("Panel")
-        heat_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+        heat_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         heat_layout = QVBoxLayout(heat_panel)
         heat_layout.setContentsMargins(12, 10, 12, 10)
+        heat_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         heat_header = QHBoxLayout()
         heat_header.addWidget(muted_label("Contribution heatmap"))
         heat_header.addStretch()
@@ -118,6 +124,7 @@ class OverviewScreen(QWidget):
         self.course_legend = CourseHoursLegend()
         self.course_legend.courseClicked.connect(self.courseOpened.emit)
         heat_layout.addWidget(self.course_legend)
+        heat_layout.addStretch()
         splitter.addWidget(heat_panel)
 
         self.breakdown = DayBreakdownPanel()
