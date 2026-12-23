@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from datetime import date
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QColorDialog,
     QComboBox,
     QDateEdit,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -26,46 +29,90 @@ from PySide6.QtWidgets import (
 from studytracker.constants import (
     COURSE_PALETTE,
     COURSE_STATUSES,
+    DEFAULT_COURSE_STATUS,
     DEFAULT_EXAM_PERIOD,
     DIFFICULTY_LABELS,
     EXAM_PERIODS,
+    next_palette_color,
     normalize_exam_period,
+    normalize_hex_color,
 )
 from studytracker.database import Database, DatabaseError
 from studytracker.models import Session
 from studytracker.timeutil import HALF_HOUR_TIMES, TimeValidationError, duration_hours, format_decimal
-from studytracker.ui.widgets import ColorChipButton, muted_label, primary_button, secondary_button
+from studytracker.ui.widgets import (
+    ColorChipButton,
+    ColorSwatch,
+    muted_label,
+    primary_button,
+    secondary_button,
+)
 
 
 class CourseDialog(QDialog):
-    def __init__(self, parent: QWidget | None = None, *, title: str = "New course") -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        title: str = "New course",
+        name: str = "",
+        color: str | None = None,
+        status: str = DEFAULT_COURSE_STATUS,
+        used_colors: list[str] | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
-        self.resize(420, 240)
-        self._color = COURSE_PALETTE[0][1]
+        self.setMinimumSize(500, 460)
+        self.resize(500, 460)
+        initial = color or next_palette_color(used_colors)
+        try:
+            self._color = normalize_hex_color(initial)
+        except ValueError:
+            self._color = next_palette_color(used_colors)
 
         layout = QVBoxLayout(self)
         form = QFormLayout()
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText("e.g. Transport Phenomena II")
+        self.name_edit.setText(name)
         self.status_combo = QComboBox()
         self.status_combo.addItems(COURSE_STATUSES)
+        if status in COURSE_STATUSES:
+            self.status_combo.setCurrentText(status)
         form.addRow("Name", self.name_edit)
         form.addRow("Status", self.status_combo)
         layout.addLayout(form)
 
         layout.addWidget(muted_label("Course colour"))
-        colors = QHBoxLayout()
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(8)
+        grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self._color_buttons: list[ColorChipButton] = []
-        for name, hex_color in COURSE_PALETTE:
-            button = ColorChipButton(hex_color, name)
+        columns = 6
+        for index, (swatch_name, hex_color) in enumerate(COURSE_PALETTE):
+            button = ColorChipButton(hex_color, swatch_name)
             button.clicked.connect(lambda _=False, c=hex_color, b=button: self._pick_color(c, b))
-            colors.addWidget(button)
+            grid.addWidget(button, index // columns, index % columns)
             self._color_buttons.append(button)
-        colors.addStretch()
-        layout.addLayout(colors)
-        self._color_buttons[0].set_selected(True)
+        layout.addLayout(grid)
+        layout.addSpacing(8)
+
+        preview = QHBoxLayout()
+        preview.setSpacing(8)
+        self.preview_swatch = ColorSwatch(self._color, 22)
+        self.preview_hex = QLabel(self._color)
+        self.preview_hex.setObjectName("Muted")
+        self.custom_button = secondary_button("Custom…")
+        self.custom_button.clicked.connect(self._pick_custom_color)
+        preview.addWidget(self.preview_swatch)
+        preview.addWidget(self.preview_hex)
+        preview.addStretch()
+        preview.addWidget(self.custom_button)
+        layout.addLayout(preview)
+        layout.addSpacing(8)
+        self._sync_selection()
 
         buttons = QDialogButtonBox()
         save = primary_button("Save")
@@ -77,9 +124,23 @@ class CourseDialog(QDialog):
         layout.addWidget(buttons)
 
     def _pick_color(self, color: str, chosen: ColorChipButton) -> None:
-        self._color = color
+        self._apply_color(color)
+
+    def _pick_custom_color(self) -> None:
+        chosen = QColorDialog.getColor(QColor(self._color), self, "Custom course colour")
+        if chosen.isValid():
+            self._apply_color(chosen.name())
+
+    def _apply_color(self, color: str) -> None:
+        self._color = normalize_hex_color(color)
+        self.preview_swatch.set_color(self._color)
+        self.preview_hex.setText(self._color)
+        self._sync_selection()
+
+    def _sync_selection(self) -> None:
+        selected = self._color.upper()
         for button in self._color_buttons:
-            button.set_selected(button is chosen)
+            button.set_selected(button.color().upper() == selected)
 
     def values(self) -> tuple[str, str, str]:
         return self.name_edit.text().strip(), self._color, self.status_combo.currentText()
@@ -234,7 +295,8 @@ class SessionDialog(QDialog):
         self._diff_buttons[2].setChecked(True)
 
     def _create_course(self) -> None:
-        dialog = CourseDialog(self)
+        used = [course.color_hex for course in self.db.list_courses()]
+        dialog = CourseDialog(self, used_colors=used)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         name, color, status = dialog.values()

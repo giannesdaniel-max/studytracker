@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication
 from studytracker.database import Database
 from studytracker.demo_data import seed_demo
 from studytracker.rewards import evaluate_rewards
-from studytracker.ui.dialogs import SessionDialog
+from studytracker.ui.dialogs import CourseDialog, SessionDialog
 from studytracker.ui.main_window import MainWindow
 from studytracker.ui.theme import apply_theme
 
@@ -79,6 +79,14 @@ def main() -> None:
     app.processEvents()
     grab(dialog, out / "03-add-session.png")
     dialog.close()
+
+    used = [course.color_hex for course in db.list_courses()]
+    course_dialog = CourseDialog(window, used_colors=used)
+    course_dialog.resize(500, 460)
+    course_dialog.show()
+    app.processEvents()
+    grab(course_dialog, out / "05-course-colours.png")
+    course_dialog.close()
 
     window.show_page("Rewards")
     app.processEvents()

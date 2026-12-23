@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QFrame,
@@ -103,6 +103,8 @@ class StatCard(QFrame):
 
 
 class ColorSwatch(QWidget):
+    clicked = Signal()
+
     def __init__(self, color_hex: str, size: int = 14, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._color = color_hex
@@ -111,6 +113,14 @@ class ColorSwatch(QWidget):
     def set_color(self, color_hex: str) -> None:
         self._color = color_hex
         self.update()
+
+    def color(self) -> str:
+        return self._color
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
@@ -130,6 +140,13 @@ class ColorChipButton(QPushButton):
         self.setToolTip(tooltip)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def set_color(self, color_hex: str) -> None:
+        self._color = color_hex
+        self.update()
+
+    def color(self) -> str:
+        return self._color
 
     def set_selected(self, selected: bool) -> None:
         self.setChecked(selected)

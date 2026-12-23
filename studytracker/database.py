@@ -12,10 +12,11 @@ from studytracker.constants import (
     DEFAULT_COURSE_STATUS,
     DIFFICULTY_LABELS,
     EXAM_PERIODS,
-    PALETTE_HEX,
     is_all_periods,
+    next_palette_color,
     normalize_course_status,
     normalize_exam_period,
+    normalize_hex_color,
 )
 from studytracker.models import Course, Session
 from studytracker.paths import default_db_path
@@ -229,13 +230,14 @@ class Database:
         clean_name = (name or "").strip()
         if not clean_name:
             raise DatabaseError("Course name is required.")
-        color = (color_hex or "").strip()
-        if not color.startswith("#") or len(color) not in (4, 7):
-            raise DatabaseError("Colour must be a hexadecimal code.")
+        try:
+            color = normalize_hex_color(color_hex)
+        except ValueError as exc:
+            raise DatabaseError("Colour must be a hexadecimal code in the form #RRGGBB.") from exc
         status_value = normalize_course_status(status)
         if status_value not in COURSE_STATUSES:
             raise DatabaseError("Invalid course status.")
-        return clean_name, color.upper() if len(color) == 7 else color, status_value
+        return clean_name, color, status_value
 
     def _validate_session_fields(
         self,
@@ -286,7 +288,7 @@ class Database:
         status: str = DEFAULT_COURSE_STATUS,
     ) -> Course:
         existing = self.list_courses()
-        color = color_hex or PALETTE_HEX[len(existing) % len(PALETTE_HEX)]
+        color = color_hex or next_palette_color(course.color_hex for course in existing)
         clean_name, color, status = self._validate_course_fields(name, color, status)
         if self._name_taken(clean_name):
             raise DatabaseError("A course with this name already exists.")
