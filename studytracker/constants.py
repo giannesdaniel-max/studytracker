@@ -167,8 +167,14 @@ FONT_FAMILIES = (
 
 NAV_OVERVIEW = "Overview"
 NAV_COURSES = "Courses"
+NAV_PLAN = "Plan"
 NAV_REWARDS = "Rewards"
 NAV_DATA = "Data"
+
+SEMESTER_MIN = 1
+SEMESTER_MAX = 10
+SEMESTER_UNSET_LABEL = "Not set"
+COURSE_SEMESTERS = tuple(range(SEMESTER_MIN, SEMESTER_MAX + 1))
 
 
 def normalize_exam_period(value: str | None) -> str | None:
@@ -208,6 +214,30 @@ def normalize_hex_color(value: str | None) -> str:
     if not HEX_COLOR_RE.fullmatch(text):
         raise ValueError("Colour must be a hexadecimal code in the form #RRGGBB.")
     return text.upper()
+
+
+def normalize_semester(value: object | None) -> int | None:
+    """Return a semester in 1–10, or None when unset."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if text in ("", SEMESTER_UNSET_LABEL, "—", "-"):
+            return None
+        value = text
+    try:
+        semester = int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Semester must be an integer from 1 to 10.") from exc
+    if semester < SEMESTER_MIN or semester > SEMESTER_MAX:
+        raise ValueError("Semester must be an integer from 1 to 10.")
+    return semester
+
+
+def format_semester(value: int | None) -> str:
+    if value is None:
+        return "—"
+    return str(int(value))
 
 
 def next_palette_color(used_colors: Iterable[str] | None = None) -> str:

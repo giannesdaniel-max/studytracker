@@ -6,21 +6,26 @@ from datetime import date, timedelta
 
 from studytracker.database import Database
 
-# name, colour, status, passed_period, passed_year, passed_date, target_period, target_year, failed_period, failed_year
+# name, colour, status, passed_period, passed_year, passed_date, target_period, target_year, failed_period, failed_year, semester
 DEMO_COURSES = (
-    ("Transport Phenomena II", "#3D7A5E", "Not passed yet", None, None, None, "Winter", 2027, None, None),
-    ("Thermodynamics", "#8F3D4C", "Not passed yet", None, None, None, "Winter", 2027, None, None),
-    ("Organic Chemistry", "#3B628F", "Retake", None, None, None, "Winter", 2027, "Spring", 2026),
-    ("Reaction Kinetics", "#B0883E", "Not passed yet", None, None, None, "Winter", 2027, None, None),
-    ("Physical Separations", "#724D82", "Passed", "Spring", 2026, "2026-06-18", None, None, None, None),
-    ("Fluid Mechanics", "#2F86A8", "Not passed yet", None, None, None, "Winter", 2027, None, None),
-    ("Process Control", "#C06E34", "Not passed yet", None, None, None, "September", 2027, None, None),
-    ("Numerical Methods", "#4A58A4", "Passed", "September", 2026, None, None, None, None, None),
-    ("Materials Science", "#9A4C78", "Not passed yet", None, None, None, "Spring", 2027, None, None),
-    ("Heat Transfer", "#A65B3E", "Not passed yet", None, None, None, "Winter", 2027, None, None),
+    ("Transport Phenomena II", "#3D7A5E", "Not passed yet", None, None, None, "Winter", 2027, None, None, 6),
+    ("Thermodynamics", "#8F3D4C", "Not passed yet", None, None, None, "Winter", 2027, None, None, 4),
+    ("Organic Chemistry", "#3B628F", "Retake", None, None, None, "Winter", 2027, "Spring", 2026, 3),
+    ("Reaction Kinetics", "#B0883E", "Not passed yet", None, None, None, "Winter", 2027, None, None, 6),
+    ("Physical Separations", "#724D82", "Passed", "Spring", 2026, "2026-06-18", None, None, None, None, 7),
+    ("Fluid Mechanics", "#2F86A8", "Not passed yet", None, None, None, "Winter", 2027, None, None, 4),
+    ("Process Control", "#C06E34", "Not passed yet", None, None, None, "September", 2026, None, None, 8),
+    ("Numerical Methods", "#4A58A4", "Passed", "September", 2026, None, None, None, None, None, 5),
+    ("Materials Science", "#9A4C78", "Not passed yet", None, None, None, None, None, None, None, 4),
+    ("Heat Transfer", "#A65B3E", "Not passed yet", None, None, None, "Winter", 2027, None, None, 5),
+    ("General Chemistry", "#8AAA70", "Passed", None, None, None, None, None, None, None, 1),
 )
 
 NOTES = {
+    "General Chemistry": (
+        "Stoichiometry and limiting reagents",
+        "Atomic structure review",
+    ),
     "Transport Phenomena II": (
         "Momentum balances in laminar flow",
         "Heat transfer coefficients",
@@ -109,6 +114,7 @@ def seed_demo(db: Database, *, today: date | None = None) -> None:
         target_year,
         failed_period,
         failed_year,
+        semester,
     ) in DEMO_COURSES:
         courses.append(
             db.add_course(
@@ -122,6 +128,7 @@ def seed_demo(db: Database, *, today: date | None = None) -> None:
                 target_year=target_year,
                 failed_period=failed_period,
                 failed_year=failed_year,
+                semester=semester,
             )
         )
     by_name = {course.name: course for course in courses}

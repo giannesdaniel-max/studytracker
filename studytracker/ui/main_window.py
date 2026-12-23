@@ -19,6 +19,7 @@ from studytracker.constants import (
     NAV_COURSES,
     NAV_DATA,
     NAV_OVERVIEW,
+    NAV_PLAN,
     NAV_REWARDS,
     is_all_periods,
 )
@@ -29,6 +30,7 @@ from studytracker.ui.courses import CourseDetailScreen, CoursesScreen
 from studytracker.ui.data_view import DataScreen
 from studytracker.ui.dialogs import SessionDialog
 from studytracker.ui.overview import OverviewScreen
+from studytracker.ui.plan_view import PlanScreen
 from studytracker.ui.rewards_view import RewardsScreen
 from studytracker.ui.theme import academic_font
 
@@ -69,7 +71,7 @@ class MainWindow(QMainWindow):
         side_layout.addSpacing(18)
 
         self._nav_buttons: dict[str, QPushButton] = {}
-        for key in (NAV_OVERVIEW, NAV_COURSES, NAV_REWARDS, NAV_DATA):
+        for key in (NAV_OVERVIEW, NAV_COURSES, NAV_PLAN, NAV_REWARDS, NAV_DATA):
             button = QPushButton(key)
             button.setObjectName("NavButton")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -94,14 +96,17 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.overview = OverviewScreen(db)
         self.courses = CoursesScreen(db)
+        self.plan = PlanScreen(db)
         self.course_detail = CourseDetailScreen(db)
         self.rewards = RewardsScreen(db)
         self.data = DataScreen(db)
+        self._course_origin = NAV_COURSES
         self.data.set_changed_callback(self.refresh_all)
         self.data.set_status_callback(self.show_status)
 
         self.stack.addWidget(self.overview)
         self.stack.addWidget(self.courses)
+        self.stack.addWidget(self.plan)
         self.stack.addWidget(self.course_detail)
         self.stack.addWidget(self.rewards)
         self.stack.addWidget(self.data)
@@ -120,9 +125,11 @@ class MainWindow(QMainWindow):
         self.overview.filtersChanged.connect(self._sync_course_filters)
         self.overview.courseOpened.connect(self.open_course)
         self.overview.rewardsRequested.connect(lambda: self.show_page(NAV_REWARDS))
-        self.courses.courseOpened.connect(self.open_course)
+        self.courses.courseOpened.connect(lambda cid: self.open_course(cid, NAV_COURSES))
         self.courses.coursesChanged.connect(self.refresh_all)
-        self.course_detail.backRequested.connect(lambda: self.show_page(NAV_COURSES))
+        self.plan.courseOpened.connect(lambda cid: self.open_course(cid, NAV_PLAN))
+        self.plan.coursesChanged.connect(self.refresh_all)
+        self.course_detail.backRequested.connect(self._leave_course_detail)
         self.course_detail.addSessionRequested.connect(self.open_session_dialog_for_course)
         self.course_detail.editSessionRequested.connect(self.edit_session)
         self.course_detail.deleteSessionRequested.connect(self.delete_session)
@@ -149,8 +156,9 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+N"), self, activated=self.open_session_dialog)
         QShortcut(QKeySequence("Ctrl+1"), self, activated=lambda: self.show_page(NAV_OVERVIEW))
         QShortcut(QKeySequence("Ctrl+2"), self, activated=lambda: self.show_page(NAV_COURSES))
-        QShortcut(QKeySequence("Ctrl+3"), self, activated=lambda: self.show_page(NAV_REWARDS))
-        QShortcut(QKeySequence("Ctrl+4"), self, activated=lambda: self.show_page(NAV_DATA))
+        QShortcut(QKeySequence("Ctrl+3"), self, activated=lambda: self.show_page(NAV_PLAN))
+        QShortcut(QKeySequence("Ctrl+4"), self, activated=lambda: self.show_page(NAV_REWARDS))
+        QShortcut(QKeySequence("Ctrl+5"), self, activated=lambda: self.show_page(NAV_DATA))
 
     def show_status(self, text: str) -> None:
         self.statusBar().showMessage(text, 6000)
@@ -159,12 +167,15 @@ class MainWindow(QMainWindow):
         mapping = {
             NAV_OVERVIEW: self.overview,
             NAV_COURSES: self.courses,
+            NAV_PLAN: self.plan,
             NAV_REWARDS: self.rewards,
             NAV_DATA: self.data,
         }
         widget = mapping.get(name, self.overview)
         if name == NAV_COURSES:
             self._sync_course_filters()
+        if name == NAV_PLAN:
+            self.plan.refresh()
         if name == NAV_REWARDS:
             self.rewards.refresh()
         if name == NAV_DATA:
@@ -177,13 +188,23 @@ class MainWindow(QMainWindow):
             button.style().unpolish(button)
             button.style().polish(button)
 
-    def open_course(self, course_id: int) -> None:
+    def open_course(self, course_id: int, origin: str | None = None) -> None:
+        if origin:
+            self._course_origin = origin
+        elif self.stack.currentWidget() is self.plan:
+            self._course_origin = NAV_PLAN
+        elif self.stack.currentWidget() is not self.course_detail:
+            self._course_origin = NAV_COURSES
         self.course_detail.show_course(course_id, self.overview.current_year())
         self.stack.setCurrentWidget(self.course_detail)
+        highlight = NAV_PLAN if self._course_origin == NAV_PLAN else NAV_COURSES
         for key, button in self._nav_buttons.items():
-            button.setProperty("active", "true" if key == NAV_COURSES else "false")
+            button.setProperty("active", "true" if key == highlight else "false")
             button.style().unpolish(button)
             button.style().polish(button)
+
+    def _leave_course_detail(self) -> None:
+        self.show_page(self._course_origin if self._course_origin in (NAV_COURSES, NAV_PLAN) else NAV_COURSES)
 
     def _sync_course_filters(self) -> None:
         self.courses.set_context(self.overview.current_period(), self.overview.current_exam_year())
@@ -191,6 +212,7 @@ class MainWindow(QMainWindow):
     def refresh_all(self) -> None:
         self.overview.refresh()
         self._sync_course_filters()
+        self.plan.refresh()
         if self.stack.currentWidget() is self.course_detail and self.course_detail.course_id:
             self.course_detail.refresh()
         self.rewards.refresh()
