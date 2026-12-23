@@ -1,4 +1,4 @@
-"""Επίπεδο SQLite για μαθήματα, συνεδρίες και διακρίσεις."""
+"""SQLite layer for courses, sessions, and rewards."""
 
 from __future__ import annotations
 
@@ -7,10 +7,19 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from studytracker.constants import COURSE_STATUSES, DIFFICULTY_LABELS, EXAM_PERIODS, PALETTE_HEX
+from studytracker.constants import (
+    COURSE_STATUSES,
+    DEFAULT_COURSE_STATUS,
+    DIFFICULTY_LABELS,
+    EXAM_PERIODS,
+    PALETTE_HEX,
+    is_all_periods,
+    normalize_course_status,
+    normalize_exam_period,
+)
 from studytracker.models import Course, Session
 from studytracker.paths import default_db_path
-from studytracker.timeutil import duration_hours, now_iso, parse_iso_date
+from studytracker.timeutil import duration_hours, minutes_from_midnight, now_iso, parse_iso_date
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -19,14 +28,14 @@ CREATE TABLE IF NOT EXISTS courses (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
     color_hex TEXT NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ('Ενεργό', 'Περασμένο', 'Επανεξέταση')),
+    status TEXT NOT NULL CHECK (status IN ('Active', 'Passed', 'Retake')),
     created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
-    exam_period TEXT NOT NULL CHECK (exam_period IN ('Χειμερινή', 'Εαρινή', 'Σεπτεμβρίου')),
+    exam_period TEXT NOT NULL CHECK (exam_period IN ('Winter', 'Spring', 'September')),
     exam_year INTEGER NOT NULL,
     study_date TEXT NOT NULL,
     start_time TEXT NOT NULL,
@@ -50,7 +59,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_period ON sessions(exam_period, exam_yea
 
 
 class DatabaseError(ValueError):
-    """Σφάλμα επικύρωσης ή ακεραιότητας δεδομένων."""
+    """Validation or integrity error."""
 
 
 def _row_to_course(row: sqlite3.Row) -> Course:
@@ -58,17 +67,18 @@ def _row_to_course(row: sqlite3.Row) -> Course:
         id=row["id"],
         name=row["name"],
         color_hex=row["color_hex"],
-        status=row["status"],
+        status=normalize_course_status(row["status"]),
         created_at=row["created_at"],
     )
 
 
 def _row_to_session(row: sqlite3.Row) -> Session:
     keys = row.keys()
+    period = normalize_exam_period(row["exam_period"]) or row["exam_period"]
     return Session(
         id=row["id"],
         course_id=row["course_id"],
-        exam_period=row["exam_period"],
+        exam_period=period,
         exam_year=int(row["exam_year"]),
         study_date=row["study_date"],
         start_time=row["start_time"],
@@ -89,7 +99,9 @@ class Database:
         self._conn = sqlite3.connect(str(self.path))
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
+        self._conn.execute("PRAGMA journal_mode=WAL;")
         self._conn.executescript(SCHEMA)
+        self._migrate_legacy_locale()
         self._conn.commit()
 
     def close(self) -> None:
@@ -105,16 +117,125 @@ class Database:
     def connection(self) -> sqlite3.Connection:
         return self._conn
 
+    def _table_sql(self, name: str) -> str:
+        row = self._conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (name,),
+        ).fetchone()
+        return str(row["sql"] or "") if row else ""
+
+    def _migrate_legacy_locale(self) -> None:
+        """Rewrite Greek CHECK constraints and stored labels to English keys."""
+        courses_sql = self._table_sql("courses")
+        sessions_sql = self._table_sql("sessions")
+        needs_rebuild = ("Ενεργό" in courses_sql) or ("Χειμερινή" in sessions_sql)
+        if needs_rebuild:
+            self._rebuild_english_schema()
+        self._conn.execute(
+            "UPDATE courses SET status = 'Active' WHERE status = 'Ενεργό'"
+        )
+        self._conn.execute(
+            "UPDATE courses SET status = 'Passed' WHERE status = 'Περασμένο'"
+        )
+        self._conn.execute(
+            "UPDATE courses SET status = 'Retake' WHERE status = 'Επανεξέταση'"
+        )
+        self._conn.execute(
+            "UPDATE sessions SET exam_period = 'Winter' WHERE exam_period = 'Χειμερινή'"
+        )
+        self._conn.execute(
+            "UPDATE sessions SET exam_period = 'Spring' WHERE exam_period = 'Εαρινή'"
+        )
+        self._conn.execute(
+            "UPDATE sessions SET exam_period = 'September' WHERE exam_period = 'Σεπτεμβρίου'"
+        )
+
+    def _rebuild_english_schema(self) -> None:
+        self._conn.execute("PRAGMA foreign_keys = OFF")
+        self._conn.executescript(
+            """
+            CREATE TABLE courses_en (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                color_hex TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('Active', 'Passed', 'Retake')),
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE sessions_en (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                course_id INTEGER NOT NULL REFERENCES courses_en(id) ON DELETE CASCADE,
+                exam_period TEXT NOT NULL CHECK (exam_period IN ('Winter', 'Spring', 'September')),
+                exam_year INTEGER NOT NULL,
+                study_date TEXT NOT NULL,
+                start_time TEXT NOT NULL,
+                end_time TEXT NOT NULL,
+                duration_hours REAL NOT NULL,
+                difficulty INTEGER NOT NULL CHECK (difficulty BETWEEN 1 AND 4),
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+            """
+        )
+        for row in self._conn.execute("SELECT * FROM courses").fetchall():
+            self._conn.execute(
+                "INSERT INTO courses_en (id, name, color_hex, status, created_at) VALUES (?, ?, ?, ?, ?)",
+                (
+                    row["id"],
+                    row["name"],
+                    row["color_hex"],
+                    normalize_course_status(row["status"]),
+                    row["created_at"],
+                ),
+            )
+        for row in self._conn.execute("SELECT * FROM sessions").fetchall():
+            period = normalize_exam_period(row["exam_period"]) or "Winter"
+            self._conn.execute(
+                """
+                INSERT INTO sessions_en (
+                    id, course_id, exam_period, exam_year, study_date, start_time, end_time,
+                    duration_hours, difficulty, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    row["id"],
+                    row["course_id"],
+                    period,
+                    row["exam_year"],
+                    row["study_date"],
+                    row["start_time"],
+                    row["end_time"],
+                    row["duration_hours"],
+                    row["difficulty"],
+                    row["notes"],
+                    row["created_at"],
+                ),
+            )
+        self._conn.execute("DROP TABLE sessions")
+        self._conn.execute("DROP TABLE courses")
+        self._conn.execute("ALTER TABLE courses_en RENAME TO courses")
+        self._conn.execute("ALTER TABLE sessions_en RENAME TO sessions")
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(study_date)"
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sessions_course ON sessions(course_id)"
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sessions_period ON sessions(exam_period, exam_year)"
+        )
+        self._conn.execute("PRAGMA foreign_keys = ON")
+
     def _validate_course_fields(self, name: str, color_hex: str, status: str) -> tuple[str, str, str]:
         clean_name = (name or "").strip()
         if not clean_name:
-            raise DatabaseError("Το όνομα του μαθήματος είναι υποχρεωτικό.")
+            raise DatabaseError("Course name is required.")
         color = (color_hex or "").strip()
         if not color.startswith("#") or len(color) not in (4, 7):
-            raise DatabaseError("Το χρώμα πρέπει να είναι δεκαεξαδικός κωδικός.")
-        if status not in COURSE_STATUSES:
-            raise DatabaseError("Μη έγκυρη κατάσταση μαθήματος.")
-        return clean_name, color.upper() if len(color) == 7 else color, status
+            raise DatabaseError("Colour must be a hexadecimal code.")
+        status_value = normalize_course_status(status)
+        if status_value not in COURSE_STATUSES:
+            raise DatabaseError("Invalid course status.")
+        return clean_name, color.upper() if len(color) == 7 else color, status_value
 
     def _validate_session_fields(
         self,
@@ -128,26 +249,27 @@ class Database:
         notes: str,
     ) -> dict[str, Any]:
         if self.get_course(course_id) is None:
-            raise DatabaseError("Το μάθημα δεν υπάρχει.")
-        if exam_period not in EXAM_PERIODS:
-            raise DatabaseError("Μη έγκυρη εξεταστική περίοδος.")
+            raise DatabaseError("The course does not exist.")
+        period = normalize_exam_period(exam_period)
+        if period not in EXAM_PERIODS:
+            raise DatabaseError("Invalid examination period.")
         try:
             year = int(exam_year)
         except (TypeError, ValueError) as exc:
-            raise DatabaseError("Το έτος πρέπει να είναι ακέραιος.") from exc
+            raise DatabaseError("The year must be an integer.") from exc
         if year < 1990 or year > 2100:
-            raise DatabaseError("Μη έγκυρο έτος εξεταστικής.")
+            raise DatabaseError("Invalid examination year.")
         parse_iso_date(study_date)
         hours = duration_hours(start_time, end_time)
         try:
             diff = int(difficulty)
         except (TypeError, ValueError) as exc:
-            raise DatabaseError("Η δυσκολία πρέπει να είναι ακέραιος από 1 έως 4.") from exc
+            raise DatabaseError("Difficulty must be an integer from 1 to 4.") from exc
         if diff not in DIFFICULTY_LABELS:
-            raise DatabaseError("Η δυσκολία πρέπει να είναι ακέραιος από 1 έως 4.")
+            raise DatabaseError("Difficulty must be an integer from 1 to 4.")
         return {
             "course_id": int(course_id),
-            "exam_period": exam_period,
+            "exam_period": period,
             "exam_year": year,
             "study_date": study_date,
             "start_time": start_time,
@@ -161,13 +283,13 @@ class Database:
         self,
         name: str,
         color_hex: str | None = None,
-        status: str = "Ενεργό",
+        status: str = DEFAULT_COURSE_STATUS,
     ) -> Course:
         existing = self.list_courses()
         color = color_hex or PALETTE_HEX[len(existing) % len(PALETTE_HEX)]
         clean_name, color, status = self._validate_course_fields(name, color, status)
         if self._name_taken(clean_name):
-            raise DatabaseError("Υπάρχει ήδη μάθημα με αυτό το όνομα.")
+            raise DatabaseError("A course with this name already exists.")
         try:
             cur = self._conn.execute(
                 "INSERT INTO courses (name, color_hex, status, created_at) VALUES (?, ?, ?, ?)",
@@ -175,7 +297,7 @@ class Database:
             )
             self._conn.commit()
         except sqlite3.IntegrityError as exc:
-            raise DatabaseError("Υπάρχει ήδη μάθημα με αυτό το όνομα.") from exc
+            raise DatabaseError("A course with this name already exists.") from exc
         course = self.get_course(int(cur.lastrowid))
         assert course is not None
         return course
@@ -190,14 +312,14 @@ class Database:
     ) -> Course:
         current = self.get_course(course_id)
         if current is None:
-            raise DatabaseError("Το μάθημα δεν υπάρχει.")
+            raise DatabaseError("The course does not exist.")
         clean_name, color, status_value = self._validate_course_fields(
             name if name is not None else current.name,
             color_hex if color_hex is not None else current.color_hex,
             status if status is not None else current.status,
         )
         if self._name_taken(clean_name, exclude_id=course_id):
-            raise DatabaseError("Υπάρχει ήδη μάθημα με αυτό το όνομα.")
+            raise DatabaseError("A course with this name already exists.")
         try:
             self._conn.execute(
                 "UPDATE courses SET name = ?, color_hex = ?, status = ? WHERE id = ?",
@@ -205,14 +327,14 @@ class Database:
             )
             self._conn.commit()
         except sqlite3.IntegrityError as exc:
-            raise DatabaseError("Υπάρχει ήδη μάθημα με αυτό το όνομα.") from exc
+            raise DatabaseError("A course with this name already exists.") from exc
         updated = self.get_course(course_id)
         assert updated is not None
         return updated
 
     def delete_course(self, course_id: int) -> None:
         if self.get_course(course_id) is None:
-            raise DatabaseError("Το μάθημα δεν υπάρχει.")
+            raise DatabaseError("The course does not exist.")
         self._conn.execute("DELETE FROM courses WHERE id = ?", (course_id,))
         self._conn.commit()
 
@@ -294,7 +416,7 @@ class Database:
     ) -> Session:
         current = self.get_session(session_id)
         if current is None:
-            raise DatabaseError("Η συνεδρία δεν υπάρχει.")
+            raise DatabaseError("The session does not exist.")
         fields = self._validate_session_fields(
             course_id if course_id is not None else current.course_id,
             exam_period if exam_period is not None else current.exam_period,
@@ -332,7 +454,7 @@ class Database:
 
     def delete_session(self, session_id: int) -> None:
         if self.get_session(session_id) is None:
-            raise DatabaseError("Η συνεδρία δεν υπάρχει.")
+            raise DatabaseError("The session does not exist.")
         self._conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
         self._conn.commit()
 
@@ -347,6 +469,28 @@ class Database:
             (session_id,),
         ).fetchone()
         return _row_to_session(row) if row else None
+
+    def find_overlapping_sessions(
+        self,
+        study_date: str,
+        start_time: str,
+        end_time: str,
+        *,
+        exclude_id: int | None = None,
+    ) -> list[Session]:
+        """Return sessions on the same date whose interval overlaps the given range."""
+        parse_iso_date(study_date)
+        start_m = minutes_from_midnight(start_time)
+        end_m = minutes_from_midnight(end_time)
+        overlaps: list[Session] = []
+        for session in self.list_sessions(study_date=study_date):
+            if exclude_id is not None and session.id == exclude_id:
+                continue
+            other_start = minutes_from_midnight(session.start_time)
+            other_end = minutes_from_midnight(session.end_time)
+            if start_m < other_end and other_start < end_m:
+                overlaps.append(session)
+        return overlaps
 
     def list_sessions(
         self,
@@ -363,9 +507,10 @@ class Database:
         if course_id is not None:
             clauses.append("s.course_id = ?")
             params.append(course_id)
-        if exam_period and exam_period != "Όλες":
+        period = normalize_exam_period(exam_period) if exam_period else None
+        if period and not is_all_periods(period):
             clauses.append("s.exam_period = ?")
-            params.append(exam_period)
+            params.append(period)
         if exam_year is not None:
             clauses.append("s.exam_year = ?")
             params.append(int(exam_year))
@@ -421,8 +566,8 @@ class Database:
             GROUP BY exam_period, exam_year
             ORDER BY exam_year ASC,
                      CASE exam_period
-                        WHEN 'Χειμερινή' THEN 1
-                        WHEN 'Εαρινή' THEN 2
+                        WHEN 'Winter' THEN 1
+                        WHEN 'Spring' THEN 2
                         ELSE 3
                      END
             """,
@@ -430,7 +575,7 @@ class Database:
         ).fetchall()
         return [
             {
-                "exam_period": row["exam_period"],
+                "exam_period": normalize_exam_period(row["exam_period"]) or row["exam_period"],
                 "exam_year": int(row["exam_year"]),
                 "hours": float(row["hours"] or 0),
                 "sessions": int(row["sessions"] or 0),
@@ -453,7 +598,7 @@ class Database:
             created = self.add_course(
                 course["name"],
                 course.get("color_hex"),
-                course.get("status", "Ενεργό"),
+                course.get("status", DEFAULT_COURSE_STATUS),
             )
             if "id" in course:
                 id_map[int(course["id"])] = created.id

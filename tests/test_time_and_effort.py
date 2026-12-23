@@ -1,11 +1,18 @@
-"""Επικύρωση μισής ώρας, διάρκεια και σταθμισμένη προσπάθεια."""
+"""Half-hour validation, duration, display formatting, and weighted effort."""
 
 from __future__ import annotations
 
 import pytest
 
 from studytracker.effort import daily_effort, session_effort, shade_level
-from studytracker.timeutil import TimeValidationError, duration_hours, is_half_hour
+from studytracker.timeutil import (
+    TimeValidationError,
+    duration_hours,
+    format_decimal,
+    format_short_date,
+    format_table_date,
+    is_half_hour,
+)
 
 
 @pytest.mark.parametrize(
@@ -37,6 +44,13 @@ def test_duration_rejects_invalid_ranges() -> None:
         duration_hours("12:00", "11:00")
     with pytest.raises(TimeValidationError):
         duration_hours("09:15", "10:00")
+
+
+def test_english_date_and_decimal_formatting() -> None:
+    assert format_table_date("2026-12-21") == "21/12/2026"
+    assert format_short_date("2026-12-23 11:58:49") == "23 Dec 2026"
+    assert format_decimal(2.5) == "2.5"
+    assert format_decimal(10.43, 2) == "10.43"
 
 
 def test_session_effort_multipliers() -> None:

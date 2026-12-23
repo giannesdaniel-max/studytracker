@@ -1,4 +1,4 @@
-"""Ρεαλιστικά δεδομένα επίδειξης Χημικής Μηχανικής — μόνο για δοκιμές και στιγμιότυπα."""
+"""Realistic Chemical Engineering demo data — tests and screenshots only."""
 
 from __future__ import annotations
 
@@ -7,42 +7,42 @@ from datetime import date, timedelta
 from studytracker.database import Database
 
 DEMO_COURSES = (
-    ("Φαινόμενα Μεταφοράς 2", "#3D7A5E", "Ενεργό"),
-    ("Θερμοδυναμική", "#8F3D4C", "Ενεργό"),
-    ("Οργανική Χημεία", "#3B628F", "Επανεξέταση"),
-    ("Κινητική Αντιδράσεων", "#B0883E", "Ενεργό"),
-    ("Φυσικές Διεργασίες", "#724D82", "Περασμένο"),
+    ("Transport Phenomena II", "#3D7A5E", "Active"),
+    ("Thermodynamics", "#8F3D4C", "Active"),
+    ("Organic Chemistry", "#3B628F", "Retake"),
+    ("Reaction Kinetics", "#B0883E", "Active"),
+    ("Physical Separations", "#724D82", "Passed"),
 )
 
 NOTES = {
-    "Φαινόμενα Μεταφοράς 2": (
-        "Ισοζύγια ορμής σε στρωτή ροή",
-        "Συντελεστές μεταφοράς θερμότητας",
-        "Οριακά στρώματα και αριθμός Reynolds",
-        "Διάχυση σε πορώδη μέσα",
+    "Transport Phenomena II": (
+        "Momentum balances in laminar flow",
+        "Heat transfer coefficients",
+        "Boundary layers and Reynolds number",
+        "Diffusion in porous media",
     ),
-    "Θερμοδυναμική": (
-        "Κύκλος Rankine και βαθμός απόδοσης",
-        "Ισορροπία φάσεων δυαδικών μιγμάτων",
-        "Εξισώσεις Maxwell",
-        "Διαγράμματα T-s και h-s",
+    "Thermodynamics": (
+        "Rankine cycle and thermal efficiency",
+        "Phase equilibrium of binary mixtures",
+        "Maxwell relations",
+        "T-s and h-s diagrams",
     ),
-    "Οργανική Χημεία": (
-        "Μηχανισμοί πυρηνόφιλης υποκατάστασης",
-        "Φασματοσκοπία NMR αρωματικών",
-        "Αντιδράσεις καρβονυλίου",
-        "Στερεοχημεία και διαμορφώσεις",
+    "Organic Chemistry": (
+        "Nucleophilic substitution mechanisms",
+        "NMR spectroscopy of aromatics",
+        "Carbonyl reactions",
+        "Stereochemistry and conformations",
     ),
-    "Κινητική Αντιδράσεων": (
-        "Αντιδραστήρες εμβολικής ροής",
-        "Νόμος Arrhenius και ενέργεια ενεργοποίησης",
-        "Κατάλυση Langmuir-Hinshelwood",
-        "Πολλαπλές αντιδράσεις και εκλεκτικότητα",
+    "Reaction Kinetics": (
+        "Plug-flow reactors",
+        "Arrhenius law and activation energy",
+        "Langmuir-Hinshelwood catalysis",
+        "Multiple reactions and selectivity",
     ),
-    "Φυσικές Διεργασίες": (
-        "Απόσταξη McCabe-Thiele",
-        "Ισοζύγια εκχύλισης",
-        "Ξήρανση και υγρασία ισορροπίας",
+    "Physical Separations": (
+        "McCabe-Thiele distillation",
+        "Extraction mass balances",
+        "Drying and equilibrium moisture",
     ),
 }
 
@@ -62,52 +62,52 @@ DAY_PATTERNS = (
 
 
 def seed_demo(db: Database, *, today: date | None = None) -> None:
-    """Γεμίζει κενή βάση με ιστορικό επίδειξης. Δεν καλείται στην κανονική εκκίνηση."""
+    """Fill an empty database with demonstration history. Not used on a normal launch."""
     today = today or date(2026, 12, 23)
     courses = [db.add_course(name, color, status) for name, color, status in DEMO_COURSES]
     by_name = {course.name: course for course in courses}
 
-    # Προηγούμενη εξεταστική: μνήμη επανεξέτασης Οργανικής Χημείας και περασμένων Φυσικών Διεργασιών.
+    # Previous sitting: retake memory for Organic Chemistry and passed Physical Separations.
     _seed_range(
         db,
         by_name,
         start=date(2026, 5, 4),
         days=28,
-        exam_period="Εαρινή",
+        exam_period="Spring",
         exam_year=2026,
-        course_names=("Οργανική Χημεία", "Φυσικές Διεργασίες", "Θερμοδυναμική"),
+        course_names=("Organic Chemistry", "Physical Separations", "Thermodynamics"),
         skip_weekdays={6},
     )
 
-    # Τρέχουσα χειμερινή προετοιμασία, με κενά και πολυθεματικές ημέρες.
+    # Current winter preparation, with gaps and multi-course days.
     _seed_range(
         db,
         by_name,
         start=date(2026, 10, 6),
         days=78,
-        exam_period="Χειμερινή",
+        exam_period="Winter",
         exam_year=2026,
         course_names=(
-            "Φαινόμενα Μεταφοράς 2",
-            "Θερμοδυναμική",
-            "Οργανική Χημεία",
-            "Κινητική Αντιδράσεων",
+            "Transport Phenomena II",
+            "Thermodynamics",
+            "Organic Chemistry",
+            "Reaction Kinetics",
         ),
         skip_weekdays={6},
         today=today,
     )
 
-    # Αναδρομική καταχώριση παλαιότερης ημέρας για έλεγχο αρίθμησης.
-    organic = by_name["Οργανική Χημεία"]
+    # Backfilled earlier day to exercise study-day numbering.
+    organic = by_name["Organic Chemistry"]
     db.add_session(
         organic.id,
-        "Χειμερινή",
+        "Winter",
         2026,
         "2026-10-05",
         "18:00",
         "20:00",
         3,
-        "Επανάληψη μηχανισμών πριν από την έναρξη του κύκλου",
+        "Review of mechanisms before the cycle began",
     )
 
 
@@ -135,7 +135,6 @@ def _seed_range(
         for course_index, start_time, end_time, difficulty in pattern:
             course_name = DEMO_COURSES[course_index][0]
             if course_name not in course_names:
-                # Αντικατάσταση με το πρώτο επιτρεπόμενο μάθημα της περιόδου.
                 course_name = course_names[course_index % len(course_names)]
             course = by_name[course_name]
             notes_pool = NOTES[course_name]

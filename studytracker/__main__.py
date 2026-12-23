@@ -1,4 +1,4 @@
-"""Είσοδος `python -m studytracker`."""
+"""Entry point for `python -m studytracker`."""
 
 from studytracker.app import run
 

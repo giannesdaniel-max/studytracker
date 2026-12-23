@@ -1,8 +1,9 @@
-"""Κύριο παράθυρο StudyTracker."""
+"""Main StudyTracker window."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QSettings, QTimer, Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -14,7 +15,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from studytracker.constants import NAV_COURSES, NAV_DATA, NAV_OVERVIEW, NAV_REWARDS
+from studytracker.constants import (
+    NAV_COURSES,
+    NAV_DATA,
+    NAV_OVERVIEW,
+    NAV_REWARDS,
+    is_all_periods,
+)
 from studytracker.database import Database, DatabaseError
 from studytracker.rewards import evaluate_rewards
 from studytracker.ui.courses import CourseDetailScreen, CoursesScreen
@@ -33,6 +40,8 @@ class MainWindow(QMainWindow):
         self.resize(1380, 900)
         self.setMinimumSize(1100, 740)
         self.setFont(academic_font(12))
+        self._settings = QSettings("StudyTracker", "StudyTracker")
+        self._restore_geometry()
 
         root = QWidget()
         root.setObjectName("Root")
@@ -48,7 +57,7 @@ class MainWindow(QMainWindow):
         side_layout.setSpacing(8)
         title = QLabel("StudyTracker")
         title.setObjectName("AppTitle")
-        subtitle = QLabel("Ακαδημαϊκό ημερολόγιο μελέτης")
+        subtitle = QLabel("Academic study ledger")
         subtitle.setObjectName("AppSubtitle")
         subtitle.setWordWrap(True)
         side_layout.addWidget(title)
@@ -64,8 +73,8 @@ class MainWindow(QMainWindow):
             side_layout.addWidget(button)
             self._nav_buttons[key] = button
         side_layout.addStretch()
-        footer = QLabel("Τοπικό αρχείο SQLite")
-        footer.setObjectName("AppSubtitle")
+        footer = QLabel("StudyTracker · v0.2")
+        footer.setObjectName("LedgerMark")
         side_layout.addWidget(footer)
         layout.addWidget(sidebar)
 
@@ -85,6 +94,7 @@ class MainWindow(QMainWindow):
         self.rewards = RewardsScreen(db)
         self.data = DataScreen(db)
         self.data.set_changed_callback(self.refresh_all)
+        self.data.set_status_callback(self.show_status)
 
         self.stack.addWidget(self.overview)
         self.stack.addWidget(self.courses)
@@ -97,12 +107,14 @@ class MainWindow(QMainWindow):
         right_host.setLayout(right)
         layout.addWidget(right_host, 1)
         self.setCentralWidget(root)
+        self.statusBar().showMessage("Ready")
 
         self.overview.addSessionRequested.connect(self.open_session_dialog)
         self.overview.addToDayRequested.connect(self.open_session_dialog_for_day)
         self.overview.editSessionRequested.connect(self.edit_session)
         self.overview.deleteSessionRequested.connect(self.delete_session)
         self.overview.filtersChanged.connect(self._sync_course_filters)
+        self.overview.courseOpened.connect(self.open_course)
         self.courses.courseOpened.connect(self.open_course)
         self.courses.coursesChanged.connect(self.refresh_all)
         self.course_detail.backRequested.connect(lambda: self.show_page(NAV_COURSES))
@@ -115,8 +127,28 @@ class MainWindow(QMainWindow):
         self._banner_timer.setSingleShot(True)
         self._banner_timer.timeout.connect(lambda: self.banner.setVisible(False))
 
+        self._install_shortcuts()
         evaluate_rewards(self.db, persist=True)
         self.show_page(NAV_OVERVIEW)
+
+    def _restore_geometry(self) -> None:
+        geometry = self._settings.value("geometry")
+        if geometry is not None:
+            self.restoreGeometry(geometry)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._settings.setValue("geometry", self.saveGeometry())
+        super().closeEvent(event)
+
+    def _install_shortcuts(self) -> None:
+        QShortcut(QKeySequence("Ctrl+N"), self, activated=self.open_session_dialog)
+        QShortcut(QKeySequence("Ctrl+1"), self, activated=lambda: self.show_page(NAV_OVERVIEW))
+        QShortcut(QKeySequence("Ctrl+2"), self, activated=lambda: self.show_page(NAV_COURSES))
+        QShortcut(QKeySequence("Ctrl+3"), self, activated=lambda: self.show_page(NAV_REWARDS))
+        QShortcut(QKeySequence("Ctrl+4"), self, activated=lambda: self.show_page(NAV_DATA))
+
+    def show_status(self, text: str) -> None:
+        self.statusBar().showMessage(text, 6000)
 
     def show_page(self, name: str) -> None:
         mapping = {
@@ -149,7 +181,7 @@ class MainWindow(QMainWindow):
             button.style().polish(button)
 
     def _sync_course_filters(self) -> None:
-        self.courses.set_context(self.overview.current_period(), self.overview.current_year())
+        self.courses.set_context(self.overview.current_period(), self.overview.current_exam_year())
 
     def refresh_all(self) -> None:
         self.overview.refresh()
@@ -177,18 +209,19 @@ class MainWindow(QMainWindow):
     def delete_session(self, session_id: int) -> None:
         answer = QMessageBox.question(
             self,
-            "Διαγραφή συνεδρίας",
-            "Να διαγραφεί η επιλεγμένη συνεδρία διαβάσματος;",
+            "Delete session",
+            "Delete the selected study session?",
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
         try:
             self.db.delete_session(session_id)
         except DatabaseError as exc:
-            QMessageBox.warning(self, "Διαγραφή", str(exc))
+            QMessageBox.warning(self, "Delete", str(exc))
             return
         evaluate_rewards(self.db, persist=True)
         self.refresh_all()
+        self.show_status("Session deleted.")
 
     def _run_session_dialog(
         self,
@@ -204,7 +237,7 @@ class MainWindow(QMainWindow):
             session=session,
             preset_course_id=preset_course_id,
             preset_date=preset_date,
-            preset_period=None if period == "Όλες" else period,
+            preset_period=None if is_all_periods(period) else period,
             preset_year=self.overview.current_year(),
         )
         if dialog.exec() != dialog.DialogCode.Accepted:
@@ -217,13 +250,14 @@ class MainWindow(QMainWindow):
             else:
                 self.db.update_session(session.id, **payload)
         except (DatabaseError, ValueError) as exc:
-            QMessageBox.warning(self, "Καταχώριση", str(exc))
+            QMessageBox.warning(self, "Log Study", str(exc))
             return
         _, newly = evaluate_rewards(self.db, persist=True)
         self.refresh_all()
+        self.show_status("Session updated." if session else "Session saved.")
         if newly:
             titles = " · ".join(item.title for item in newly)
-            self.show_banner(f"Νέα διάκριση: {titles}")
+            self.show_banner(f"New distinction: {titles}")
 
     def show_banner(self, text: str) -> None:
         self.banner.setText(text)

@@ -1,4 +1,4 @@
-"""Προβολή μαθημάτων και σελίδα ιστορικού μαθήματος."""
+"""Course list and per-course history page."""
 
 from __future__ import annotations
 
@@ -17,15 +17,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from studytracker.constants import COURSE_STATUSES, DIFFICULTY_LABELS
+from studytracker.constants import COURSE_STATUSES, DIFFICULTY_LABELS, FILTER_ALL, is_all_periods
 from studytracker.database import Database, DatabaseError
 from studytracker.stats import day_summaries
+from studytracker.timeutil import format_table_date
 from studytracker.ui.dialogs import CourseDialog
 from studytracker.ui.heatmap import ContributionHeatmap, HeatmapLegend
 from studytracker.ui.widgets import (
     ColorSwatch,
     danger_button,
     format_hours,
+    ghost_button,
+    ghost_danger_button,
     muted_label,
     primary_button,
     secondary_button,
@@ -40,24 +43,24 @@ class CoursesScreen(QWidget):
     def __init__(self, db: Database, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.db = db
-        self._period = "Όλες"
-        self._year = 2026
+        self._period = FILTER_ALL
+        self._year: int | None = 2026
 
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
         header = QHBoxLayout()
         titles = QVBoxLayout()
-        titles.addWidget(section_title("Μαθήματα"))
-        titles.addWidget(muted_label("Κάθε μάθημα διατηρεί πλήρες ιστορικό ανά εξεταστική περίοδο."))
+        titles.addWidget(section_title("Courses"))
+        titles.addWidget(muted_label("Each course keeps a full history by examination period."))
         header.addLayout(titles, 1)
-        add = primary_button("+ Νέο μάθημα")
+        add = primary_button("+ New Course")
         add.clicked.connect(self._add_course)
         header.addWidget(add)
         root.addLayout(header)
 
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(
-            ["", "Μάθημα", "Κατάσταση", "Ώρες εξεταστικής", "Ώρες συνόλου", ""]
+            ["", "Course", "Status", "Period hours", "Lifetime hours", ""]
         )
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -67,10 +70,10 @@ class CoursesScreen(QWidget):
         self.table.cellDoubleClicked.connect(self._open_row)
         root.addWidget(self.table, 1)
 
-        hint = muted_label("Διπλό κλικ σε μάθημα για άνοιγμα της σελίδας ιστορικού.")
+        hint = muted_label("Double-click a course to open its history page.")
         root.addWidget(hint)
 
-    def set_context(self, period: str, year: int) -> None:
+    def set_context(self, period: str, year: int | None) -> None:
         self._period = period
         self._year = year
         self.refresh()
@@ -93,14 +96,14 @@ class CoursesScreen(QWidget):
 
             period_hours = self.db.course_hours(
                 course.id,
-                exam_period=None if self._period == "Όλες" else self._period,
+                exam_period=None if is_all_periods(self._period) else self._period,
                 exam_year=self._year,
             )
             lifetime = self.db.course_hours(course.id)
             self.table.setItem(row, 3, QTableWidgetItem(format_hours(period_hours)))
             self.table.setItem(row, 4, QTableWidgetItem(format_hours(lifetime)))
 
-            open_btn = secondary_button("Άνοιγμα")
+            open_btn = ghost_button("Open")
             open_btn.clicked.connect(lambda _=False, cid=course.id: self.courseOpened.emit(cid))
             self.table.setCellWidget(row, 5, open_btn)
             self.table.setRowHeight(row, 40)
@@ -120,7 +123,7 @@ class CoursesScreen(QWidget):
         try:
             self.db.add_course(name, color, status)
         except DatabaseError as exc:
-            QMessageBox.warning(self, "Μάθημα", str(exc))
+            QMessageBox.warning(self, "Course", str(exc))
             return
         self.refresh()
         self.coursesChanged.emit()
@@ -142,11 +145,11 @@ class CourseDetailScreen(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
         top = QHBoxLayout()
-        back = secondary_button("Επιστροφή στα μαθήματα")
+        back = secondary_button("Back to courses")
         back.clicked.connect(self.backRequested.emit)
         top.addWidget(back)
         top.addStretch()
-        self.add_button = primary_button("+ Καταχώριση")
+        self.add_button = primary_button("+ Log Study")
         self.add_button.clicked.connect(self._emit_add)
         top.addWidget(self.add_button)
         root.addLayout(top)
@@ -155,56 +158,59 @@ class CourseDetailScreen(QWidget):
         self.swatch = ColorSwatch("#3D7A5E", 22)
         header.addWidget(self.swatch)
         titles = QVBoxLayout()
-        self.title = section_title("Μάθημα")
+        self.title = section_title("Course")
         self.subtitle = muted_label("")
         titles.addWidget(self.title)
         titles.addWidget(self.subtitle)
         header.addLayout(titles, 1)
-        header.addWidget(QLabel("Κατάσταση"))
+        header.addWidget(QLabel("Status"))
         self.status_combo = QComboBox()
         self.status_combo.addItems(COURSE_STATUSES)
         self.status_combo.currentTextChanged.connect(self._status_changed)
         header.addWidget(self.status_combo)
-        self.delete_course_btn = danger_button("Διαγραφή μαθήματος")
+        self.delete_course_btn = danger_button("Delete course")
         self.delete_course_btn.clicked.connect(self._delete_course)
         header.addWidget(self.delete_course_btn)
         root.addLayout(header)
 
-        root.addWidget(muted_label("Ιστορικό εξεταστικών περιόδων"))
+        root.addWidget(muted_label("Examination period history"))
         self.history = QTableWidget(0, 5)
         self.history.setHorizontalHeaderLabels(
-            ["Εξεταστική", "Έτος", "Ώρες", "Συνεδρίες", "Ημέρες"]
+            ["Period", "Year", "Hours", "Sessions", "Days"]
         )
         self.history.verticalHeader().setVisible(False)
         self.history.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.history.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.history.setMaximumHeight(160)
+        self.history.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         root.addWidget(self.history)
 
         heat_panel = QFrame()
         heat_panel.setObjectName("Panel")
         heat_layout = QVBoxLayout(heat_panel)
         heat_header = QHBoxLayout()
-        heat_header.addWidget(muted_label("Θερμοχάρτης μαθήματος"))
+        heat_header.addWidget(muted_label("Course heatmap"))
         heat_header.addStretch()
-        heat_header.addWidget(HeatmapLegend())
+        self.legend = HeatmapLegend(base_color="#3D7A5E")
+        heat_header.addWidget(self.legend)
         heat_layout.addLayout(heat_header)
         self.heatmap = ContributionHeatmap()
         heat_layout.addWidget(self.heatmap)
         root.addWidget(heat_panel)
 
-        root.addWidget(muted_label("Ημερολόγιο συνεδριών"))
+        root.addWidget(muted_label("Session ledger"))
         self.sessions = QTableWidget(0, 7)
         self.sessions.setHorizontalHeaderLabels(
-            ["Ημερομηνία", "Εξεταστική", "Διάστημα", "Διάρκεια", "Δυσκολία", "Τι διάβασα", "Ενέργειες"]
+            ["Date", "Period", "Interval", "Duration", "Difficulty", "Notes", "Actions"]
         )
         self.sessions.verticalHeader().setVisible(False)
         self.sessions.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.sessions.setAlternatingRowColors(True)
         header = self.sessions.horizontalHeader()
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
-        self.sessions.setColumnWidth(6, 220)
+        header.setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
+        self.sessions.setColumnWidth(4, 128)
         root.addWidget(self.sessions, 1)
 
     def show_course(self, course_id: int, year: int) -> None:
@@ -220,11 +226,12 @@ class CourseDetailScreen(QWidget):
             self.backRequested.emit()
             return
         self.swatch.set_color(course.color_hex)
+        self.legend.set_base_color(course.color_hex)
         self.title.setText(course.name)
         lifetime = self.db.course_hours(course.id)
         current = self.db.course_hours(course.id, exam_year=self._year)
         self.subtitle.setText(
-            f"{format_hours(current)} στο έτος {self._year}  ·  {format_hours(lifetime)} συνολικά"
+            f"{format_hours(current)} in {self._year}  ·  {format_hours(lifetime)} lifetime"
         )
         self.status_combo.blockSignals(True)
         self.status_combo.setCurrentText(course.status)
@@ -238,6 +245,8 @@ class CourseDetailScreen(QWidget):
             self.history.setItem(row, 2, QTableWidgetItem(format_hours(item["hours"])))
             self.history.setItem(row, 3, QTableWidgetItem(str(item["sessions"])))
             self.history.setItem(row, 4, QTableWidgetItem(str(item["days"])))
+            self.history.setRowHeight(row, 32)
+        self._fit_history_table()
 
         summaries = day_summaries(
             self.db, course_id=course.id, calendar_year=self._year
@@ -248,31 +257,40 @@ class CourseDetailScreen(QWidget):
         sessions = list(reversed(self.db.list_sessions(course_id=course.id)))
         self.sessions.setRowCount(len(sessions))
         for row, session in enumerate(sessions):
-            self.sessions.setItem(row, 0, QTableWidgetItem(session.study_date))
+            self.sessions.setItem(row, 0, QTableWidgetItem(format_table_date(session.study_date)))
             period_item = QTableWidgetItem(f"{session.exam_period} {session.exam_year}")
             self.sessions.setItem(row, 1, period_item)
             self.sessions.setItem(
                 row, 2, QTableWidgetItem(f"{session.start_time}–{session.end_time}")
             )
             self.sessions.setItem(row, 3, QTableWidgetItem(format_hours(session.duration_hours)))
-            self.sessions.setItem(
-                row, 4, QTableWidgetItem(DIFFICULTY_LABELS.get(session.difficulty, ""))
-            )
+            difficulty_item = QTableWidgetItem(DIFFICULTY_LABELS.get(session.difficulty, ""))
+            difficulty_item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+            self.sessions.setItem(row, 4, difficulty_item)
             self.sessions.setItem(row, 5, QTableWidgetItem(session.notes))
             actions = QWidget()
             box = QHBoxLayout(actions)
             box.setContentsMargins(4, 2, 4, 2)
-            box.setSpacing(6)
-            edit = secondary_button("Επεξεργασία")
-            delete = danger_button("Διαγραφή")
-            edit.setMinimumWidth(96)
-            delete.setMinimumWidth(84)
+            box.setSpacing(2)
+            edit = ghost_button("Edit")
+            delete = ghost_danger_button("Delete")
             edit.clicked.connect(lambda _=False, sid=session.id: self.editSessionRequested.emit(sid))
             delete.clicked.connect(lambda _=False, sid=session.id: self.deleteSessionRequested.emit(sid))
             box.addWidget(edit)
             box.addWidget(delete)
             self.sessions.setCellWidget(row, 6, actions)
-            self.sessions.setRowHeight(row, 42)
+            self.sessions.setRowHeight(row, 36)
+        self.sessions.resizeColumnToContents(4)
+        if self.sessions.columnWidth(4) < 128:
+            self.sessions.setColumnWidth(4, 128)
+
+    def _fit_history_table(self) -> None:
+        rows = self.history.rowCount()
+        header_h = max(self.history.horizontalHeader().height(), 28)
+        row_h = 32
+        frame = 4
+        height = header_h + max(rows, 1) * row_h + frame
+        self.history.setFixedHeight(min(height, 168))
 
     def _emit_add(self) -> None:
         if self.course_id is not None:
@@ -284,7 +302,7 @@ class CourseDetailScreen(QWidget):
         try:
             self.db.update_course(self.course_id, status=status)
         except DatabaseError as exc:
-            QMessageBox.warning(self, "Μάθημα", str(exc))
+            QMessageBox.warning(self, "Course", str(exc))
             return
         self.courseChanged.emit()
 
@@ -296,8 +314,8 @@ class CourseDetailScreen(QWidget):
             return
         answer = QMessageBox.question(
             self,
-            "Διαγραφή μαθήματος",
-            f"Να διαγραφεί το μάθημα «{course.name}» και όλες οι συνεδρίες του;",
+            "Delete course",
+            f"Delete the course “{course.name}” and all of its sessions?",
         )
         if answer != QMessageBox.StandardButton.Yes:
             return

@@ -1,4 +1,4 @@
-"""Σταθμισμένη προσπάθεια και επίπεδα σκίασης ημερολογίου."""
+"""Weighted effort and calendar shade levels."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ def difficulty_factor(difficulty: int) -> float:
     try:
         return DIFFICULTY_FACTORS[int(difficulty)]
     except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError("Η δυσκολία πρέπει να είναι ακέραιος από 1 έως 4.") from exc
+        raise ValueError("Difficulty must be an integer from 1 to 4.") from exc
 
 
 def session_effort(duration_hours: float, difficulty: int) -> float:
@@ -27,7 +27,7 @@ def daily_effort(sessions: Iterable[Mapping[str, Any]]) -> float:
 
 
 def shade_level(effort: float) -> int:
-    """Επιστρέφει 0 για κενή ημέρα και 1–4 για τα επίπεδα σκίασης."""
+    """Return 0 for an empty day and 1–4 for the shade levels."""
     value = float(effort)
     if value <= 0:
         return 0

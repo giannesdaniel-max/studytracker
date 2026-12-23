@@ -1,18 +1,19 @@
-"""Θερμοχάρτης συνεισφοράς τύπου GitHub με διαχωρισμό χρωμάτων ανά μάθημα."""
+"""GitHub-style contribution heatmap with per-course colour splits."""
 
 from __future__ import annotations
 
 from datetime import date, timedelta
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
 from studytracker.constants import (
-    COLOR_BG,
     COLOR_BORDER,
-    COLOR_BRASS,
+    COLOR_EFFORT_RAMP,
     COLOR_EMPTY_CELL,
+    COLOR_PANEL,
+    COLOR_PARCHMENT,
     COLOR_TEXT,
     COLOR_TEXT_MUTED,
     MONTH_LABELS_SHORT,
@@ -20,7 +21,9 @@ from studytracker.constants import (
 )
 from studytracker.effort import shade_opacity
 from studytracker.models import DaySummary
+from studytracker.timeutil import format_decimal, format_table_date
 from studytracker.ui.theme import academic_font, mix_with_background
+from studytracker.ui.widgets import ColorSwatch, format_hours
 
 
 class ContributionHeatmap(QWidget):
@@ -33,14 +36,15 @@ class ContributionHeatmap(QWidget):
         self._summaries: dict[str, DaySummary] = {}
         self._selected: str | None = None
         self._hover: str | None = None
-        self._cell = 14
+        self._cell = 16
         self._gap = 3
-        self._left = 30
-        self._top = 24
+        self._left = 32
+        self._top = 26
         self._cells: dict[str, QRectF] = {}
         self.setMouseTracking(True)
-        self.setMinimumHeight(168)
         self.setMinimumWidth(780)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._apply_fixed_height()
 
     def set_year(self, year: int) -> None:
         self._year = int(year)
@@ -58,12 +62,10 @@ class ContributionHeatmap(QWidget):
     def year(self) -> int:
         return self._year
 
-    def sizeHint(self):
-        from PySide6.QtCore import QSize
-
+    def sizeHint(self) -> QSize:
         weeks = self._week_count()
         width = self._left + weeks * (self._cell + self._gap) + 12
-        height = self._top + 7 * (self._cell + self._gap) + 28
+        height = self._top + 7 * (self._cell + self._gap) + 10
         return QSize(width, height)
 
     def _week_count(self) -> int:
@@ -75,6 +77,11 @@ class ContributionHeatmap(QWidget):
         jan1 = date(self._year, 1, 1)
         return jan1 - timedelta(days=jan1.weekday())
 
+    def _apply_fixed_height(self) -> None:
+        needed_h = self._top + 7 * (self._cell + self._gap) + 10
+        if self.height() != needed_h or self.minimumHeight() != needed_h:
+            self.setFixedHeight(needed_h)
+
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._rebuild_geometry()
@@ -83,12 +90,10 @@ class ContributionHeatmap(QWidget):
         self._cells.clear()
         start = self._grid_start()
         weeks = self._week_count()
-        available_w = max(self.width() - self._left - 16, weeks * 10)
-        available_h = max(self.height() - self._top - 12, 7 * 12)
+        available_w = max(self.width() - self._left - 16, weeks * 14)
         step_w = available_w / max(weeks, 1)
-        step_h = available_h / 7
-        step = max(12, min(20, min(step_w, step_h)))
-        self._cell = max(10, int(step - self._gap))
+        step = max(14, min(22, step_w))
+        self._cell = max(12, int(step - self._gap))
         for week in range(weeks):
             for weekday in range(7):
                 day = start + timedelta(days=week * 7 + weekday)
@@ -97,18 +102,16 @@ class ContributionHeatmap(QWidget):
                 x = self._left + week * (self._cell + self._gap)
                 y = self._top + weekday * (self._cell + self._gap)
                 self._cells[day.isoformat()] = QRectF(x, y, self._cell, self._cell)
-        needed_h = self._top + 7 * (self._cell + self._gap) + 8
-        if self.minimumHeight() != needed_h:
-            self.setMinimumHeight(needed_h)
+        self._apply_fixed_height()
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), QColor(COLOR_BG))
+        painter.fillRect(self.rect(), QColor(COLOR_PANEL))
         if not self._cells:
             self._rebuild_geometry()
 
-        label_font = academic_font(9)
+        label_font = academic_font(12)
         painter.setFont(label_font)
         painter.setPen(QColor(COLOR_TEXT_MUTED))
         for weekday, label in enumerate(WEEKDAY_LABELS_SHORT):
@@ -121,7 +124,7 @@ class ContributionHeatmap(QWidget):
             summary = self._summaries.get(iso)
             self._paint_cell(painter, rect, summary)
             if iso == self._selected:
-                painter.setPen(QPen(QColor(COLOR_BRASS), 1.6))
+                painter.setPen(QPen(QColor(COLOR_PARCHMENT), 1.6))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRoundedRect(rect.adjusted(-1.2, -1.2, 1.2, 1.2), 3, 3)
             elif iso == self._hover:
@@ -138,11 +141,10 @@ class ContributionHeatmap(QWidget):
         weeks = self._week_count()
         for week in range(weeks):
             day = start + timedelta(days=week * 7)
-            # Χρησιμοποίησε την πρώτη ημέρα της εβδομάδας που ανήκει στο έτος.
             probe = day if day.year == self._year else date(self._year, 1, 1)
             if probe.month != last_month and (day.year == self._year or week == 0):
                 x = self._left + week * (self._cell + self._gap)
-                painter.drawText(int(x), 14, MONTH_LABELS_SHORT[probe.month - 1])
+                painter.drawText(int(x), 16, MONTH_LABELS_SHORT[probe.month - 1])
                 last_month = probe.month
 
     def _paint_cell(self, painter: QPainter, rect: QRectF, summary: DaySummary | None) -> None:
@@ -171,8 +173,7 @@ class ContributionHeatmap(QWidget):
                 band = QRectF(x, rect.top(), width + 0.4, rect.height())
                 painter.fillRect(band, mix_with_background(share.color_hex, opacity, COLOR_EMPTY_CELL))
                 x += width
-            # Διαγώνια γραμμή διαχωρισμού για ευκρινή ανάγνωση πολλαπλών μαθημάτων.
-            painter.setPen(QPen(QColor(COLOR_BG), 0.8))
+            painter.setPen(QPen(QColor(COLOR_PANEL), 0.8))
             painter.drawLine(rect.topLeft(), rect.bottomRight())
         painter.setClipping(False)
         painter.setPen(QPen(QColor(COLOR_BORDER), 0.5))
@@ -192,17 +193,18 @@ class ContributionHeatmap(QWidget):
             self.update()
         if iso:
             summary = self._summaries.get(iso)
+            display = format_table_date(iso)
             if summary:
                 courses = ", ".join(
-                    f"{share.course_name} {share.hours:.1f}ω" for share in summary.courses
+                    f"{share.course_name} {format_decimal(share.hours)} h" for share in summary.courses
                 )
                 tip = (
-                    f"{iso}\n"
-                    f"{summary.hours:.1f} ώρες · προσπάθεια {summary.effort:.2f}\n"
+                    f"{display}\n"
+                    f"{format_decimal(summary.hours)} h · effort {format_decimal(summary.effort, 2)}\n"
                     f"{courses}"
                 )
             else:
-                tip = f"{iso}\nΚαμία καταχώριση"
+                tip = f"{display}\nNo entry"
             self.setToolTip(tip)
             self.dayHovered.emit(iso)
         else:
@@ -225,25 +227,102 @@ class ContributionHeatmap(QWidget):
 
 
 class HeatmapLegend(QWidget):
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        base_color: str | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._base_color = base_color
         self.setFixedHeight(22)
-        self.setMinimumWidth(220)
+        self.setMinimumWidth(280 if base_color is None else 220)
+
+    def set_base_color(self, base_color: str | None) -> None:
+        self._base_color = base_color
+        self.setMinimumWidth(280 if base_color is None else 220)
+        self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setFont(academic_font(9))
+        painter.setFont(academic_font(12))
         painter.setPen(QColor(COLOR_TEXT_MUTED))
-        painter.drawText(0, 15, "Λιγότερο")
-        x = 68
-        painter.fillRect(QRectF(x, 4, 12, 12), QColor(COLOR_EMPTY_CELL))
+        if self._base_color:
+            left_label = "Less"
+            right_label = "More"
+            base = self._base_color
+            left_width = 40
+        else:
+            left_label = "Light"
+            right_label = "Intense effort"
+            base = COLOR_EFFORT_RAMP
+            left_width = 42
+        painter.drawText(0, 16, left_label)
+        x = left_width
+        painter.fillRect(QRectF(x, 5, 12, 12), QColor(COLOR_EMPTY_CELL))
         x += 16
-        base = "#3D7A5E"
         for level in range(1, 5):
             color = mix_with_background(base, shade_opacity(level), COLOR_EMPTY_CELL)
-            painter.fillRect(QRectF(x, 4, 12, 12), color)
+            painter.fillRect(QRectF(x, 5, 12, 12), color)
             x += 16
         painter.setPen(QColor(COLOR_TEXT_MUTED))
-        painter.drawText(x + 4, 15, "Περισσότερο")
+        painter.drawText(x + 4, 16, right_label)
         painter.end()
+
+
+class CourseLegendItem(QWidget):
+    clicked = Signal(int)
+
+    def __init__(
+        self,
+        course_id: int,
+        name: str,
+        color_hex: str,
+        hours: float,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._course_id = course_id
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(f"Open course page: {name}")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 2, 8, 2)
+        layout.setSpacing(6)
+        layout.addWidget(ColorSwatch(color_hex, 12))
+        text = QLabel(f"{name}  {format_hours(hours)}")
+        text.setObjectName("Muted")
+        layout.addWidget(text)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit(self._course_id)
+        super().mousePressEvent(event)
+
+
+class CourseHoursLegend(QWidget):
+    courseClicked = Signal(int)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._layout = QHBoxLayout(self)
+        self._layout.setContentsMargins(0, 4, 0, 0)
+        self._layout.setSpacing(10)
+        self._layout.addStretch()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+    def set_courses(self, rows: list[tuple[int, str, str, float]]) -> None:
+        while self._layout.count():
+            item = self._layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        if not rows:
+            self._layout.addStretch()
+            return
+        for course_id, name, color, hours in rows:
+            chip = CourseLegendItem(course_id, name, color, hours)
+            chip.clicked.connect(self.courseClicked.emit)
+            self._layout.addWidget(chip)
+        self._layout.addStretch()

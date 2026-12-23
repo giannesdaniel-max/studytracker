@@ -1,8 +1,8 @@
-"""Πίνακας ανάλυσης επιλεγμένης ημέρας."""
+"""Selected-day breakdown panel."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -14,14 +14,14 @@ from PySide6.QtWidgets import (
 
 from studytracker.constants import DIFFICULTY_LABELS
 from studytracker.models import DaySummary
-from studytracker.timeutil import format_greek_date
+from studytracker.timeutil import format_decimal, format_long_date
 from studytracker.ui.widgets import (
     ColorSwatch,
-    danger_button,
     format_hours,
+    ghost_button,
+    ghost_danger_button,
     muted_label,
     primary_button,
-    secondary_button,
     section_title,
 )
 
@@ -39,10 +39,10 @@ class DayBreakdownPanel(QFrame):
         root.setContentsMargins(14, 14, 14, 14)
         root.setSpacing(10)
 
-        self.title = section_title("Ημέρα")
-        self.meta = muted_label("Επιλέξτε ημέρα από τον θερμοχάρτη.")
+        self.title = section_title("Day")
+        self.meta = muted_label("Select a day on the heatmap.")
         self.meta.setWordWrap(True)
-        self.add_button = primary_button("+ Προσθήκη στη μέρα")
+        self.add_button = primary_button("+ Add to Day")
         self.add_button.clicked.connect(self._emit_add)
         self.add_button.setEnabled(False)
 
@@ -67,30 +67,30 @@ class DayBreakdownPanel(QFrame):
 
     def clear(self) -> None:
         self._date = None
-        self.title.setText("Ημέρα")
-        self.meta.setText("Επιλέξτε ημέρα από τον θερμοχάρτη.")
+        self.title.setText("Day")
+        self.meta.setText("Select a day on the heatmap.")
         self.add_button.setEnabled(False)
         self._clear_sessions()
 
     def show_day(self, study_date: str, summary: DaySummary | None) -> None:
         self._date = study_date
         self.add_button.setEnabled(True)
-        self.title.setText(format_greek_date(study_date))
+        self.title.setText(format_long_date(study_date))
         self._clear_sessions()
         if summary is None:
-            self.meta.setText("Καμία καταχώριση μελέτης για αυτή την ημέρα.")
-            empty = muted_label("Μπορείτε να προσθέσετε αναδρομική συνεδρία.")
+            self.meta.setText("No study logged for this day.")
+            empty = muted_label("You may add a backfilled session.")
             self.sessions_layout.insertWidget(0, empty)
             return
 
         day_no = (
-            f"Ημέρα διαβάσματος #{summary.study_day_number}"
+            f"Study Day #{summary.study_day_number}"
             if summary.study_day_number
-            else "Ημέρα διαβάσματος"
+            else "Study Day"
         )
         self.meta.setText(
             f"{day_no}  ·  {format_hours(summary.hours)}  ·  "
-            f"σταθμισμένη προσπάθεια {summary.effort:.2f}".replace(".", ",")
+            f"weighted effort {format_decimal(summary.effort, 2)}"
         )
         for session in summary.sessions:
             self.sessions_layout.insertWidget(
@@ -114,7 +114,7 @@ class DayBreakdownPanel(QFrame):
         header = QHBoxLayout()
         header.addWidget(ColorSwatch(session.color_hex, 12))
         name = QLabel(session.course_name)
-        name.setStyleSheet("font-weight: 700;")
+        name.setObjectName("CourseName")
         header.addWidget(name, 1)
         hours = QLabel(format_hours(session.duration_hours))
         header.addWidget(hours)
@@ -133,10 +133,8 @@ class DayBreakdownPanel(QFrame):
 
         actions = QHBoxLayout()
         actions.addStretch()
-        edit = secondary_button("Επεξεργασία")
-        delete = danger_button("Διαγραφή")
-        edit.setMinimumWidth(108)
-        delete.setMinimumWidth(90)
+        edit = ghost_button("Edit")
+        delete = ghost_danger_button("Delete")
         edit.clicked.connect(lambda _=False, sid=session.id: self.editRequested.emit(sid))
         delete.clicked.connect(lambda _=False, sid=session.id: self.deleteRequested.emit(sid))
         actions.addWidget(edit)
