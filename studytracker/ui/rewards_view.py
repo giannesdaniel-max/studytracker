@@ -21,6 +21,7 @@ from studytracker.rewards import (
     format_completion_line,
     format_progress_label,
     format_remaining_label,
+    format_repeat_badge,
     next_unearned_rewards,
     progress_ratio,
 )
@@ -42,8 +43,16 @@ class RewardCard(QFrame):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(6)
+        seal_row = QHBoxLayout()
+        seal_row.setContentsMargins(0, 0, 0, 0)
+        seal_row.setSpacing(8)
         self.seal = QLabel("SEAL")
         self.seal.setObjectName("RewardSeal")
+        self.repeat_badge = QLabel("")
+        self.repeat_badge.setObjectName("RewardRepeat")
+        seal_row.addWidget(self.seal)
+        seal_row.addWidget(self.repeat_badge)
+        seal_row.addStretch()
         self.title = QLabel("")
         self.title.setObjectName("RewardTitle")
         self.title.setWordWrap(True)
@@ -56,7 +65,7 @@ class RewardCard(QFrame):
         self.completion = QLabel("")
         self.completion.setObjectName("CompletionLine")
         self.completion.setWordWrap(True)
-        layout.addWidget(self.seal)
+        layout.addLayout(seal_row)
         layout.addWidget(self.title)
         layout.addWidget(self.description)
         layout.addWidget(self.progress_label)
@@ -70,6 +79,9 @@ class RewardCard(QFrame):
             self.setProperty("unlocked", "true")
             self.seal.setText("AWARDED")
             self.seal.setProperty("unlocked", "true")
+            badge = format_repeat_badge(state)
+            self.repeat_badge.setText(badge)
+            self.repeat_badge.setVisible(bool(badge))
             self.progress_label.setVisible(False)
             self.bar.setVisible(False)
             self.completion.setVisible(True)
@@ -78,6 +90,8 @@ class RewardCard(QFrame):
             self.setProperty("unlocked", "false")
             self.seal.setText("LOCKED")
             self.seal.setProperty("unlocked", "false")
+            self.repeat_badge.setText("")
+            self.repeat_badge.setVisible(False)
             self.progress_label.setVisible(True)
             self.progress_label.setText(format_progress_label(state))
             self.bar.setVisible(True)

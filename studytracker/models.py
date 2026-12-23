@@ -110,6 +110,9 @@ class RewardState:
     target: float = 0.0
     unlocked: bool = False
     unit: str = ""
+    repeatable: bool = False
+    times: int = 0
+    last_achieved_at: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -157,6 +157,11 @@ def build_stylesheet(family: str) -> str:
         color: {COLOR_PARCHMENT};
         font-weight: 700;
     }}
+    QLabel#RewardRepeat {{
+        color: {COLOR_TEXT_MUTED};
+        font-size: 12px;
+        letter-spacing: 0.4px;
+    }}
     QLabel#CompletionLine {{
         color: {COLOR_PARCHMENT};
         font-size: 12px;
