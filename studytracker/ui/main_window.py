@@ -1,0 +1,231 @@
+"""Κύριο παράθυρο StudyTracker."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QTimer, Qt
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from studytracker.constants import NAV_COURSES, NAV_DATA, NAV_OVERVIEW, NAV_REWARDS
+from studytracker.database import Database, DatabaseError
+from studytracker.rewards import evaluate_rewards
+from studytracker.ui.courses import CourseDetailScreen, CoursesScreen
+from studytracker.ui.data_view import DataScreen
+from studytracker.ui.dialogs import SessionDialog
+from studytracker.ui.overview import OverviewScreen
+from studytracker.ui.rewards_view import RewardsScreen
+from studytracker.ui.theme import academic_font
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, db: Database) -> None:
+        super().__init__()
+        self.db = db
+        self.setWindowTitle("StudyTracker")
+        self.resize(1380, 900)
+        self.setMinimumSize(1100, 740)
+        self.setFont(academic_font(12))
+
+        root = QWidget()
+        root.setObjectName("Root")
+        layout = QHBoxLayout(root)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        sidebar = QWidget()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(220)
+        side_layout = QVBoxLayout(sidebar)
+        side_layout.setContentsMargins(16, 20, 16, 16)
+        side_layout.setSpacing(8)
+        title = QLabel("StudyTracker")
+        title.setObjectName("AppTitle")
+        subtitle = QLabel("Ακαδημαϊκό ημερολόγιο μελέτης")
+        subtitle.setObjectName("AppSubtitle")
+        subtitle.setWordWrap(True)
+        side_layout.addWidget(title)
+        side_layout.addWidget(subtitle)
+        side_layout.addSpacing(18)
+
+        self._nav_buttons: dict[str, QPushButton] = {}
+        for key in (NAV_OVERVIEW, NAV_COURSES, NAV_REWARDS, NAV_DATA):
+            button = QPushButton(key)
+            button.setObjectName("NavButton")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _=False, name=key: self.show_page(name))
+            side_layout.addWidget(button)
+            self._nav_buttons[key] = button
+        side_layout.addStretch()
+        footer = QLabel("Τοπικό αρχείο SQLite")
+        footer.setObjectName("AppSubtitle")
+        side_layout.addWidget(footer)
+        layout.addWidget(sidebar)
+
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(0)
+        self.banner = QLabel("")
+        self.banner.setObjectName("Banner")
+        self.banner.setVisible(False)
+        self.banner.setWordWrap(True)
+        right.addWidget(self.banner)
+
+        self.stack = QStackedWidget()
+        self.overview = OverviewScreen(db)
+        self.courses = CoursesScreen(db)
+        self.course_detail = CourseDetailScreen(db)
+        self.rewards = RewardsScreen(db)
+        self.data = DataScreen(db)
+        self.data.set_changed_callback(self.refresh_all)
+
+        self.stack.addWidget(self.overview)
+        self.stack.addWidget(self.courses)
+        self.stack.addWidget(self.course_detail)
+        self.stack.addWidget(self.rewards)
+        self.stack.addWidget(self.data)
+        right.addWidget(self.stack, 1)
+
+        right_host = QWidget()
+        right_host.setLayout(right)
+        layout.addWidget(right_host, 1)
+        self.setCentralWidget(root)
+
+        self.overview.addSessionRequested.connect(self.open_session_dialog)
+        self.overview.addToDayRequested.connect(self.open_session_dialog_for_day)
+        self.overview.editSessionRequested.connect(self.edit_session)
+        self.overview.deleteSessionRequested.connect(self.delete_session)
+        self.overview.filtersChanged.connect(self._sync_course_filters)
+        self.courses.courseOpened.connect(self.open_course)
+        self.courses.coursesChanged.connect(self.refresh_all)
+        self.course_detail.backRequested.connect(lambda: self.show_page(NAV_COURSES))
+        self.course_detail.addSessionRequested.connect(self.open_session_dialog_for_course)
+        self.course_detail.editSessionRequested.connect(self.edit_session)
+        self.course_detail.deleteSessionRequested.connect(self.delete_session)
+        self.course_detail.courseChanged.connect(self.refresh_all)
+
+        self._banner_timer = QTimer(self)
+        self._banner_timer.setSingleShot(True)
+        self._banner_timer.timeout.connect(lambda: self.banner.setVisible(False))
+
+        evaluate_rewards(self.db, persist=True)
+        self.show_page(NAV_OVERVIEW)
+
+    def show_page(self, name: str) -> None:
+        mapping = {
+            NAV_OVERVIEW: self.overview,
+            NAV_COURSES: self.courses,
+            NAV_REWARDS: self.rewards,
+            NAV_DATA: self.data,
+        }
+        widget = mapping.get(name, self.overview)
+        if name == NAV_COURSES:
+            self._sync_course_filters()
+        if name == NAV_REWARDS:
+            self.rewards.refresh()
+        if name == NAV_DATA:
+            self.data.refresh()
+        if name == NAV_OVERVIEW:
+            self.overview.refresh()
+        self.stack.setCurrentWidget(widget)
+        for key, button in self._nav_buttons.items():
+            button.setProperty("active", "true" if key == name else "false")
+            button.style().unpolish(button)
+            button.style().polish(button)
+
+    def open_course(self, course_id: int) -> None:
+        self.course_detail.show_course(course_id, self.overview.current_year())
+        self.stack.setCurrentWidget(self.course_detail)
+        for key, button in self._nav_buttons.items():
+            button.setProperty("active", "true" if key == NAV_COURSES else "false")
+            button.style().unpolish(button)
+            button.style().polish(button)
+
+    def _sync_course_filters(self) -> None:
+        self.courses.set_context(self.overview.current_period(), self.overview.current_year())
+
+    def refresh_all(self) -> None:
+        self.overview.refresh()
+        self._sync_course_filters()
+        if self.stack.currentWidget() is self.course_detail and self.course_detail.course_id:
+            self.course_detail.refresh()
+        if self.stack.currentWidget() is self.rewards:
+            self.rewards.refresh()
+
+    def open_session_dialog(self) -> None:
+        self._run_session_dialog()
+
+    def open_session_dialog_for_day(self, study_date: str) -> None:
+        self._run_session_dialog(preset_date=study_date)
+
+    def open_session_dialog_for_course(self, course_id: int) -> None:
+        self._run_session_dialog(preset_course_id=course_id)
+
+    def edit_session(self, session_id: int) -> None:
+        session = self.db.get_session(session_id)
+        if session is None:
+            return
+        self._run_session_dialog(session=session)
+
+    def delete_session(self, session_id: int) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Διαγραφή συνεδρίας",
+            "Να διαγραφεί η επιλεγμένη συνεδρία διαβάσματος;",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.db.delete_session(session_id)
+        except DatabaseError as exc:
+            QMessageBox.warning(self, "Διαγραφή", str(exc))
+            return
+        evaluate_rewards(self.db, persist=True)
+        self.refresh_all()
+
+    def _run_session_dialog(
+        self,
+        *,
+        session=None,
+        preset_course_id: int | None = None,
+        preset_date: str | None = None,
+    ) -> None:
+        period = self.overview.current_period()
+        dialog = SessionDialog(
+            self.db,
+            self,
+            session=session,
+            preset_course_id=preset_course_id,
+            preset_date=preset_date,
+            preset_period=None if period == "Όλες" else period,
+            preset_year=self.overview.current_year(),
+        )
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            self.refresh_all()
+            return
+        payload = dialog.payload()
+        try:
+            if session is None:
+                self.db.add_session(**payload)
+            else:
+                self.db.update_session(session.id, **payload)
+        except (DatabaseError, ValueError) as exc:
+            QMessageBox.warning(self, "Καταχώριση", str(exc))
+            return
+        _, newly = evaluate_rewards(self.db, persist=True)
+        self.refresh_all()
+        if newly:
+            titles = " · ".join(item.title for item in newly)
+            self.show_banner(f"Νέα διάκριση: {titles}")
+
+    def show_banner(self, text: str) -> None:
+        self.banner.setText(text)
+        self.banner.setVisible(True)
+        self._banner_timer.start(7000)
