@@ -12,12 +12,14 @@ FILTER_ALL_YEARS = "All Years"
 
 COURSE_STATUS_NOT_PASSED = "Not passed yet"
 COURSE_STATUS_PASSED = "Passed"
-COURSE_STATUSES = (COURSE_STATUS_NOT_PASSED, COURSE_STATUS_PASSED)
+COURSE_STATUS_RETAKE = "Retake"
+COURSE_STATUSES = (COURSE_STATUS_NOT_PASSED, COURSE_STATUS_PASSED, COURSE_STATUS_RETAKE)
 DEFAULT_COURSE_STATUS = COURSE_STATUS_NOT_PASSED
 DEFAULT_EXAM_PERIOD = "Winter"
-COURSE_PASS_FILTERS = ("All", "Passed", "Not passed")
+COURSE_PASS_FILTERS = ("All", "Passed", "Not passed", "Retake")
 FILTER_PASSED = "Passed"
 FILTER_NOT_PASSED = "Not passed"
+FILTER_RETAKE = "Retake"
 
 # Legacy Greek keys kept so existing SQLite files remain readable.
 LEGACY_EXAM_PERIODS = {
@@ -28,9 +30,8 @@ LEGACY_EXAM_PERIODS = {
 LEGACY_COURSE_STATUSES = {
     "Ενεργό": COURSE_STATUS_NOT_PASSED,
     "Περασμένο": COURSE_STATUS_PASSED,
-    "Επανεξέταση": COURSE_STATUS_NOT_PASSED,
+    "Επανεξέταση": COURSE_STATUS_RETAKE,
     "Active": COURSE_STATUS_NOT_PASSED,
-    "Retake": COURSE_STATUS_NOT_PASSED,
     "Not passed": COURSE_STATUS_NOT_PASSED,
 }
 LEGACY_FILTER_ALL = "Όλες"
@@ -191,6 +192,10 @@ def normalize_course_status(value: str | None) -> str:
 
 def is_course_passed(status: str | None) -> bool:
     return normalize_course_status(status) == COURSE_STATUS_PASSED
+
+
+def is_course_retake(status: str | None) -> bool:
+    return normalize_course_status(status) == COURSE_STATUS_RETAKE
 
 
 def is_all_periods(value: str | None) -> bool:

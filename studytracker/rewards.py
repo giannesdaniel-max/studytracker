@@ -23,6 +23,7 @@ class RewardDef:
     category: str
     target: float
     unit: str
+    repeatable: bool = False
 
 
 HOUR_MILESTONES = (
@@ -118,6 +119,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Consistency",
                 target=float(days),
                 unit="days",
+                repeatable=True,
             )
         )
     for days, title in PERIOD_DAY_MILESTONES:
@@ -140,6 +142,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Consistency",
                 target=float(days),
                 unit="days",
+                repeatable=True,
             )
         )
     defs.extend(
@@ -151,6 +154,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=4.0,
                 unit="hours",
+                repeatable=True,
             ),
             RewardDef(
                 key="marathon",
@@ -159,6 +163,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=6.0,
                 unit="hours",
+                repeatable=True,
             ),
             RewardDef(
                 key="long_day",
@@ -167,6 +172,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=8.0,
                 unit="hours",
+                repeatable=True,
             ),
             RewardDef(
                 key="long_session_3",
@@ -175,6 +181,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=3.0,
                 unit="hours",
+                repeatable=True,
             ),
             RewardDef(
                 key="long_session_4",
@@ -183,6 +190,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=4.0,
                 unit="hours",
+                repeatable=True,
             ),
             RewardDef(
                 key="course_mastery",
@@ -199,6 +207,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=2.0,
                 unit="courses",
+                repeatable=True,
             ),
             RewardDef(
                 key="triple_course_day",
@@ -207,6 +216,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=3.0,
                 unit="courses",
+                repeatable=True,
             ),
             RewardDef(
                 key="early_study",
@@ -215,6 +225,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=1.0,
                 unit="sessions",
+                repeatable=True,
             ),
             RewardDef(
                 key="early_study_5",
@@ -223,6 +234,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=5.0,
                 unit="sessions",
+                repeatable=True,
             ),
             RewardDef(
                 key="late_study",
@@ -231,6 +243,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=1.0,
                 unit="sessions",
+                repeatable=True,
             ),
             RewardDef(
                 key="late_study_5",
@@ -239,6 +252,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Depth",
                 target=5.0,
                 unit="sessions",
+                repeatable=True,
             ),
         ]
     )
@@ -252,6 +266,7 @@ def reward_definitions() -> list[RewardDef]:
                 category="Courses",
                 target=float(count),
                 unit="courses",
+                repeatable=True,
             )
         )
     for hours, title in COURSE_HOUR_MILESTONES:
@@ -300,6 +315,119 @@ def _longest_return_gap(dates: list[str]) -> int:
     for prev, nxt in zip(ordered, ordered[1:]):
         best = max(best, (nxt - prev).days)
     return best
+
+
+def _streak_runs(dates: list[str]) -> list[tuple[str, int]]:
+    ordered = sorted({parse_iso_date(d) for d in dates})
+    if not ordered:
+        return []
+    runs: list[tuple[str, int]] = []
+    length = 1
+    for prev, nxt in zip(ordered, ordered[1:]):
+        if nxt == prev + timedelta(days=1):
+            length += 1
+        else:
+            runs.append((prev.isoformat(), length))
+            length = 1
+    runs.append((ordered[-1].isoformat(), length))
+    return runs
+
+
+def _count_and_last(dates: list[str]) -> tuple[int, str | None]:
+    if not dates:
+        return 0, None
+    ordered = sorted(dates)
+    return len(ordered), ordered[-1]
+
+
+def compute_repeats(
+    sessions: list[Session],
+    courses: list[Course] | None = None,
+) -> dict[str, tuple[int, str | None]]:
+    repeats: dict[str, tuple[int, str | None]] = {
+        item.key: (0, None) for item in reward_definitions() if item.repeatable
+    }
+    courses = courses or []
+    passed = [course for course in courses if is_course_passed(course.status)]
+    passed_dates = sorted(course.passed_date for course in passed if course.passed_date)
+    passed_count = len(passed)
+    last_passed = passed_dates[-1] if passed_dates else None
+    for count, _ in COURSE_PASS_MILESTONES:
+        times = passed_count // count
+        repeats[f"courses_passed_{count}"] = (times, last_passed if times else None)
+
+    if not sessions:
+        return repeats
+
+    hours_by_date: dict[str, float] = defaultdict(float)
+    hard_hours_by_date: dict[str, float] = defaultdict(float)
+    courses_by_date: dict[str, set[int]] = defaultdict(set)
+    early_dates: list[str] = []
+    late_dates: list[str] = []
+    long_session_3: list[str] = []
+    long_session_4: list[str] = []
+
+    for session in sessions:
+        hours_by_date[session.study_date] += session.duration_hours
+        if session.difficulty >= 3:
+            hard_hours_by_date[session.study_date] += session.duration_hours
+        courses_by_date[session.study_date].add(session.course_id)
+        if session.start_time < EARLY_START:
+            early_dates.append(session.study_date)
+        if session.start_time >= LATE_START:
+            late_dates.append(session.study_date)
+        if session.duration_hours + 1e-9 >= 3.0:
+            long_session_3.append(session.study_date)
+        if session.duration_hours + 1e-9 >= 4.0:
+            long_session_4.append(session.study_date)
+
+    dates = [session.study_date for session in sessions]
+    runs = _streak_runs(dates)
+    for days in STREAKS:
+        qualifying = [end for end, length in runs if length >= days]
+        repeats[f"streak_{days}"] = _count_and_last(qualifying)
+
+    ordered_dates = sorted({parse_iso_date(d) for d in dates})
+    for days, _ in RETURN_GAPS:
+        returns = [
+            nxt.isoformat()
+            for prev, nxt in zip(ordered_dates, ordered_dates[1:])
+            if (nxt - prev).days >= days
+        ]
+        repeats[f"return_gap_{days}"] = _count_and_last(returns)
+
+    repeats["deep_session"] = _count_and_last(
+        [day for day, hours in hard_hours_by_date.items() if hours + 1e-9 >= 4.0]
+    )
+    repeats["marathon"] = _count_and_last(
+        [day for day, hours in hours_by_date.items() if hours + 1e-9 >= 6.0]
+    )
+    repeats["long_day"] = _count_and_last(
+        [day for day, hours in hours_by_date.items() if hours + 1e-9 >= 8.0]
+    )
+    repeats["long_session_3"] = _count_and_last(long_session_3)
+    repeats["long_session_4"] = _count_and_last(long_session_4)
+    repeats["multi_course_day"] = _count_and_last(
+        [day for day, course_ids in courses_by_date.items() if len(course_ids) >= 2]
+    )
+    repeats["triple_course_day"] = _count_and_last(
+        [day for day, course_ids in courses_by_date.items() if len(course_ids) >= 3]
+    )
+    early_dates.sort()
+    late_dates.sort()
+    repeats["early_study"] = _count_and_last(early_dates)
+    repeats["late_study"] = _count_and_last(late_dates)
+    early_groups = len(early_dates) // 5
+    late_groups = len(late_dates) // 5
+    repeats["early_study_5"] = (
+        early_groups,
+        early_dates[early_groups * 5 - 1] if early_groups else None,
+    )
+    repeats["late_study_5"] = (
+        late_groups,
+        late_dates[late_groups * 5 - 1] if late_groups else None,
+    )
+    return repeats
 
 
 def _period_key(session: Session) -> tuple[str, int]:
@@ -393,6 +521,7 @@ def evaluate_rewards(db: Database, *, persist: bool = True) -> tuple[list[Reward
     sessions = db.list_sessions()
     courses = db.list_courses()
     progress_map = compute_progress(sessions, courses)
+    repeat_map = compute_repeats(sessions, courses)
     stored = db.list_reward_rows()
     newly: list[RewardState] = []
     all_states: list[RewardState] = []
@@ -408,6 +537,10 @@ def evaluate_rewards(db: Database, *, persist: bool = True) -> tuple[list[Reward
             unlocked_at = stamp
         if persist:
             db.upsert_reward(definition.key, unlocked_at if unlocked_now or already else None, current)
+        times, last_achieved = repeat_map.get(definition.key, (0, None))
+        if not definition.repeatable:
+            times = 1 if (unlocked_now or already) else 0
+            last_achieved = None
         state = RewardState(
             reward_key=definition.key,
             unlocked_at=unlocked_at if (unlocked_now or already) else None,
@@ -418,6 +551,9 @@ def evaluate_rewards(db: Database, *, persist: bool = True) -> tuple[list[Reward
             target=definition.target,
             unlocked=bool(unlocked_at),
             unit=definition.unit,
+            repeatable=definition.repeatable,
+            times=int(times),
+            last_achieved_at=last_achieved,
         )
         all_states.append(state)
         if unlocked_now and not already:
@@ -489,10 +625,21 @@ def format_unlock_date(unlocked_at: str | None) -> str:
     return format_short_date(unlocked_at)
 
 
+def format_repeat_badge(state: RewardState) -> str:
+    if not state.repeatable or state.times < 2:
+        return ""
+    return f"×{state.times}"
+
+
 def format_completion_line(state: RewardState) -> str:
     stamp = format_unlock_date(state.unlocked_at)
+    last = format_unlock_date(state.last_achieved_at) if state.last_achieved_at else ""
+    if stamp and last and last != stamp and state.repeatable and state.times >= 2:
+        return f"Completed · {stamp} · Last achieved · {last}"
     if stamp:
         return f"Completed · {stamp}"
+    if last and state.repeatable:
+        return f"Last achieved · {last}"
     return "Completed"
 
 

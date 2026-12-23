@@ -8,8 +8,10 @@ from studytracker.rewards import (
     compute_progress,
     evaluate_rewards,
     format_completion_line,
+    compute_repeats,
     format_progress_label,
     format_remaining_label,
+    format_repeat_badge,
     next_unearned_rewards,
     reward_definitions,
 )
@@ -172,3 +174,66 @@ def test_course_and_return_rewards_unlock(db: Database) -> None:
     assert all("to go" in format_progress_label(state) for state in locked)
     upcoming = next_unearned_rewards(states, 3)
     assert len(upcoming) == 3
+
+
+def test_repeatable_rewards_count_separate_occurrences(db: Database) -> None:
+    first = db.add_course("Thermodynamics", "#8F3D4C")
+    second = db.add_course("Organic Chemistry", "#3B628F")
+    # Two separate 3-day streaks, two marathon days, two multi-course days,
+    # and two returns after a week-long gap.
+    for day in ("2026-10-01", "2026-10-02", "2026-10-03"):
+        db.add_session(first.id, "Winter", 2026, day, "09:00", "15:00", 3)
+        db.add_session(second.id, "Winter", 2026, day, "16:00", "18:00", 2)
+    db.add_session(first.id, "Winter", 2026, "2026-10-12", "07:00", "09:00", 2)
+    db.add_session(first.id, "Winter", 2026, "2026-10-13", "09:00", "11:00", 2)
+    db.add_session(first.id, "Winter", 2026, "2026-10-14", "09:00", "11:00", 2)
+    db.add_session(first.id, "Winter", 2026, "2026-10-23", "21:00", "23:00", 2)
+
+    repeats = compute_repeats(db.list_sessions(), db.list_courses())
+    assert repeats["streak_3"][0] == 2
+    assert repeats["marathon"][0] == 3
+    assert repeats["deep_session"][0] == 3
+    assert repeats["multi_course_day"][0] == 3
+    assert repeats["return_gap_7"][0] == 2
+    assert repeats["early_study"][0] == 1
+    assert repeats["late_study"][0] == 1
+
+    states, _ = evaluate_rewards(db, persist=True)
+    streak = next(state for state in states if state.reward_key == "streak_3")
+    hours = next(state for state in states if state.reward_key == "hours_total_10")
+    assert streak.repeatable
+    assert streak.times == 2
+    assert format_repeat_badge(streak) == "×2"
+    assert not hours.repeatable
+    assert format_repeat_badge(hours) == ""
+    assert hours.unlocked
+    assert "Last achieved" in format_completion_line(streak)
+
+
+def test_morning_reading_groups_and_passed_course_repeats(db: Database) -> None:
+    course = db.add_course("Thermodynamics", "#8F3D4C")
+    for day in ("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"):
+        db.add_session(course.id, "Winter", 2026, day, "07:00", "08:00", 1)
+    db.update_course(course.id, status="Passed", passed_period="Winter", passed_year=2026, passed_date="2026-11-20")
+    other = db.add_course("Organic Chemistry", "#3B628F", "Passed", passed_period="Spring", passed_year=2026)
+    repeats = compute_repeats(db.list_sessions(), db.list_courses())
+    assert repeats["early_study"][0] == 6
+    assert repeats["early_study_5"][0] == 1
+    assert repeats["courses_passed_1"][0] == 2
+    states, _ = evaluate_rewards(db, persist=True)
+    morning = next(state for state in states if state.reward_key == "early_study")
+    assert format_repeat_badge(morning) == "×6"
+    passed = next(state for state in states if state.reward_key == "courses_passed_1")
+    assert passed.times == 2
+    assert other.status == "Passed"
+
+
+def test_existing_earned_hour_reward_stays_single(db: Database) -> None:
+    db.upsert_reward("hours_total_10", "2026-11-02 09:00:00", 12.0)
+    course = db.add_course("Thermodynamics", "#8F3D4C")
+    db.add_session(course.id, "Winter", 2026, "2026-12-01", "09:00", "12:00", 2)
+    states, _ = evaluate_rewards(db, persist=True)
+    hours = next(state for state in states if state.reward_key == "hours_total_10")
+    assert hours.unlocked_at == "2026-11-02 09:00:00"
+    assert hours.times == 1
+    assert format_repeat_badge(hours) == ""

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QApplication
 
 from studytracker.database import Database
 from studytracker.demo_data import seed_demo
+from studytracker.ui.courses import CoursesScreen
 from studytracker.ui.dialogs import SessionDialog
 from studytracker.models import Course, format_course_standing
 from studytracker.ui.heatmap import ContributionHeatmap, CourseHoursLegend, HeatmapLegend
@@ -153,6 +154,57 @@ def test_course_standing_includes_hours_beside_target() -> None:
         format_course_standing(course, lifetime_hours=12.5, target_period_hours=12.5)
         == "Target · Winter 2027 · 12.5 h studied"
     )
+
+
+def test_retake_standing_includes_target_and_hours() -> None:
+    course = Course(
+        id=2,
+        name="Organic Chemistry",
+        color_hex="#3B628F",
+        status="Retake",
+        created_at="2026-01-01 00:00:00",
+        target_period="Winter",
+        target_year=2027,
+        failed_period="Spring",
+        failed_year=2026,
+    )
+    assert (
+        format_course_standing(course, lifetime_hours=12.5, target_period_hours=12.5)
+        == "Retake · Spring 2026 · Target Winter 2027 · 12.5 h studied"
+    )
+
+
+def test_courses_retake_filter(qapp, tmp_path: Path) -> None:
+    db = Database(tmp_path / "retake-filter.db")
+    db.add_course("Thermodynamics", "#8F3D4C", "Not passed yet", target_period="Winter", target_year=2027)
+    db.add_course(
+        "Organic Chemistry",
+        "#3B628F",
+        "Retake",
+        target_period="Winter",
+        target_year=2027,
+        failed_period="Spring",
+        failed_year=2026,
+    )
+    db.add_course("Physical Separations", "#724D82", "Passed", passed_period="Spring", passed_year=2026)
+    listing = CoursesScreen(db)
+    listing.refresh()
+    listing.show()
+    qapp.processEvents()
+    assert listing.table.rowCount() == 3
+    listing._pass_buttons["Retake"].setChecked(True)
+    listing.refresh()
+    qapp.processEvents()
+    assert listing.table.rowCount() == 1
+    assert listing.table.item(0, 1).text() == "Organic Chemistry"
+    assert "Retake" in listing.table.item(0, 2).text()
+    listing._pass_buttons["Not passed"].setChecked(True)
+    listing.refresh()
+    qapp.processEvents()
+    assert listing.table.rowCount() == 1
+    assert listing.table.item(0, 1).text() == "Thermodynamics"
+    listing.close()
+    db.close()
 
 
 def test_ui_has_no_emoji(qapp, tmp_path: Path) -> None:

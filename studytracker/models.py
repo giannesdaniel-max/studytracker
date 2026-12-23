@@ -5,7 +5,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from studytracker.constants import COURSE_STATUS_PASSED, is_course_passed
+from studytracker.constants import (
+    COURSE_STATUS_PASSED,
+    COURSE_STATUS_RETAKE,
+    is_course_passed,
+    is_course_retake,
+)
 from studytracker.timeutil import format_decimal, format_short_date
 
 
@@ -21,6 +26,8 @@ class Course:
     passed_date: str | None = None
     target_period: str | None = None
     target_year: int | None = None
+    failed_period: str | None = None
+    failed_year: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -42,18 +49,34 @@ def format_course_standing(
         if course.passed_date:
             parts.append(format_short_date(course.passed_date))
         return " · ".join(parts)
+    if is_course_retake(course.status):
+        parts = [COURSE_STATUS_RETAKE]
+        if course.failed_period and course.failed_year:
+            parts.append(f"{course.failed_period} {course.failed_year}")
+        if course.target_period and course.target_year:
+            parts.append(f"Target {course.target_period} {course.target_year}")
+        _append_study_hours(parts, lifetime_hours, target_period_hours)
+        return " · ".join(parts)
     if course.target_period and course.target_year:
         parts = [f"Target · {course.target_period} {course.target_year}"]
-        if lifetime_hours is not None:
-            parts.append(f"{format_decimal(lifetime_hours)} h studied")
-        if (
-            target_period_hours is not None
-            and target_period_hours > 0
-            and (lifetime_hours is None or abs(target_period_hours - lifetime_hours) > 1e-9)
-        ):
-            parts.append(f"{format_decimal(target_period_hours)} h in sitting")
+        _append_study_hours(parts, lifetime_hours, target_period_hours)
         return " · ".join(parts)
     return "Not passed yet"
+
+
+def _append_study_hours(
+    parts: list[str],
+    lifetime_hours: float | None,
+    target_period_hours: float | None,
+) -> None:
+    if lifetime_hours is not None:
+        parts.append(f"{format_decimal(lifetime_hours)} h studied")
+    if (
+        target_period_hours is not None
+        and target_period_hours > 0
+        and (lifetime_hours is None or abs(target_period_hours - lifetime_hours) > 1e-9)
+    ):
+        parts.append(f"{format_decimal(target_period_hours)} h in sitting")
 
 
 @dataclass(slots=True)
@@ -87,6 +110,9 @@ class RewardState:
     target: float = 0.0
     unlocked: bool = False
     unit: str = ""
+    repeatable: bool = False
+    times: int = 0
+    last_achieved_at: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

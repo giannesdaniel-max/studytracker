@@ -103,8 +103,10 @@ def main() -> None:
         passed_date=organic.passed_date,
         target_period=organic.target_period,
         target_year=organic.target_year,
+        failed_period=organic.failed_period,
+        failed_year=organic.failed_year,
     )
-    edit_dialog.resize(520, 580)
+    edit_dialog.resize(520, 620)
     edit_dialog.show()
     app.processEvents()
     grab(edit_dialog, out / "06-edit-course.png")
