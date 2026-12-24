@@ -67,7 +67,7 @@ def main() -> None:
 
     window.resize(1440, 1280)
     window.show_page("Plan")
-    window.plan.set_today(date(2026, 12, 23))
+    window.plan.set_today(date(2026, 12, 24))
     window.plan.refresh()
     app.processEvents()
     grab(window, out / "02b-plan.png")
@@ -79,28 +79,68 @@ def main() -> None:
     app.processEvents()
     grab(window, out / "03-course-page.png")
 
+    materials = db.get_course_by_name("Materials Science")
+    assert materials is not None
     dialog = SessionDialog(
         db,
         window,
-        preset_course_id=organic.id,
+        preset_course_id=materials.id,
         preset_date="2026-12-20",
-        preset_period="Winter",
-        preset_year=2026,
+        today=date(2026, 12, 24),
     )
-    dialog.resize(560, 500)
+    dialog.resize(560, 560)
     dialog.show()
     app.processEvents()
     grab(dialog, out / "04-add-session.png")
     dialog.close()
 
     used = [course.color_hex for course in db.list_courses()]
-    course_dialog = CourseDialog(window, used_colors=used)
+    course_dialog = CourseDialog(window, used_colors=used, today=date(2026, 12, 24))
     course_dialog.adjustSize()
-    course_dialog.resize(max(course_dialog.width(), 520), course_dialog.height())
+    course_dialog.resize(max(course_dialog.sizeHint().width(), 540), course_dialog.sizeHint().height())
     course_dialog.show()
     app.processEvents()
     grab(course_dialog, out / "05-course-colours.png")
     course_dialog.close()
+
+    retake_dialog = CourseDialog(
+        window,
+        title="Edit course",
+        name="Heat Transfer",
+        color="#A65B3E",
+        status="Not passed yet",
+        target_period="Winter",
+        target_year=2026,
+        today=date(2026, 12, 24),
+    )
+    retake_dialog.status_combo.setCurrentText("Retake")
+    retake_dialog.adjustSize()
+    retake_dialog.resize(max(retake_dialog.sizeHint().width(), 560), retake_dialog.sizeHint().height())
+    retake_dialog.show()
+    app.processEvents()
+    grab(retake_dialog, out / "05b-retake-suggestions.png")
+    retake_dialog.close()
+
+    process = db.get_course_by_name("Process Control")
+    assert process is not None
+    overdue_dialog = CourseDialog(
+        window,
+        title="Record retake",
+        name=process.name,
+        color=process.color_hex,
+        status=process.status,
+        target_period=process.target_period,
+        target_year=process.target_year,
+        semester=process.semester,
+        today=date(2026, 12, 24),
+        record_overdue_retake=True,
+    )
+    overdue_dialog.adjustSize()
+    overdue_dialog.resize(max(overdue_dialog.sizeHint().width(), 560), overdue_dialog.sizeHint().height())
+    overdue_dialog.show()
+    app.processEvents()
+    grab(overdue_dialog, out / "05c-overdue-retake.png")
+    overdue_dialog.close()
 
     edit_dialog = CourseDialog(
         window,
@@ -116,9 +156,10 @@ def main() -> None:
         failed_period=organic.failed_period,
         failed_year=organic.failed_year,
         semester=organic.semester,
+        today=date(2026, 12, 24),
     )
     edit_dialog.adjustSize()
-    edit_dialog.resize(max(edit_dialog.width(), 520), edit_dialog.height())
+    edit_dialog.resize(max(edit_dialog.sizeHint().width(), 560), edit_dialog.sizeHint().height())
     edit_dialog.show()
     app.processEvents()
     grab(edit_dialog, out / "06-edit-course.png")

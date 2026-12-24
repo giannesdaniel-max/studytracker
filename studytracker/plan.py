@@ -8,34 +8,17 @@ from typing import Any
 
 from studytracker.constants import (
     COURSE_STATUS_RETAKE,
-    EXAM_PERIODS,
     is_course_passed,
     is_course_retake,
 )
 from studytracker.models import Course
+from studytracker.sittings import is_sitting_overdue, sitting_sort_key
 from studytracker.timeutil import format_decimal, format_short_date
-
-PERIOD_ORDER = {period: index for index, period in enumerate(EXAM_PERIODS, start=1)}
-SITTING_END_MONTH = {"Winter": 2, "Spring": 6, "September": 9}
 
 NO_TARGET_KEY = "no-target"
 NO_TARGET_LABEL = "No target set"
 PASSED_UNRECORDED_KEY = "passed-unrecorded"
 PASSED_UNRECORDED_LABEL = "Passed · sitting not recorded"
-
-
-def sitting_sort_key(period: str, year: int) -> tuple[int, int]:
-    return (int(year), PERIOD_ORDER.get(period, 99))
-
-
-def is_sitting_overdue(period: str, year: int, today: date | None = None) -> bool:
-    """A sitting is overdue after its examination month has ended."""
-    today = today or date.today()
-    if int(year) < today.year:
-        return True
-    if int(year) > today.year:
-        return False
-    return today.month > SITTING_END_MONTH.get(period, 12)
 
 
 def course_count_label(count: int) -> str:

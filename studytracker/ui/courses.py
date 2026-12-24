@@ -17,6 +17,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from datetime import date
+
+from studytracker.consistency import course_issues
 from studytracker.constants import (
     COURSE_PASS_FILTERS,
     DIFFICULTY_LABELS,
@@ -183,17 +186,14 @@ class CoursesScreen(QWidget):
                     exam_period=course.target_period,
                     exam_year=course.target_year,
                 )
-            self.table.setItem(
-                row,
-                3,
-                QTableWidgetItem(
-                    format_course_standing(
-                        course,
-                        lifetime_hours=lifetime,
-                        target_period_hours=target_hours,
-                    )
-                ),
+            standing = format_course_standing(
+                course,
+                lifetime_hours=lifetime,
+                target_period_hours=target_hours,
             )
+            if course_issues(course, date.today()):
+                standing = f"{standing} · review"
+            self.table.setItem(row, 3, QTableWidgetItem(standing))
 
             period_hours = self.db.course_hours(
                 course.id,
@@ -324,9 +324,13 @@ class CourseDetailScreen(QWidget):
         self.title = section_title("Course")
         self.subtitle = muted_label("")
         self.standing = muted_label("")
+        self.issue_note = muted_label("")
+        self.issue_note.setWordWrap(True)
+        self.issue_note.setVisible(False)
         titles.addWidget(self.title)
         titles.addWidget(self.subtitle)
         titles.addWidget(self.standing)
+        titles.addWidget(self.issue_note)
         header.addLayout(titles, 1)
         self.edit_course_btn = ghost_button("Edit course")
         self.edit_course_btn.clicked.connect(self._edit_course)
@@ -403,13 +407,18 @@ class CourseDetailScreen(QWidget):
                 exam_period=course.target_period,
                 exam_year=course.target_year,
             )
-        self.standing.setText(
-            format_course_standing(
-                course,
-                lifetime_hours=lifetime,
-                target_period_hours=target_hours,
-            )
+        standing = format_course_standing(
+            course,
+            lifetime_hours=lifetime,
+            target_period_hours=target_hours,
         )
+        issues = course_issues(course, date.today())
+        self.standing.setText(standing)
+        if issues:
+            self.issue_note.setText(issues[0].message)
+            self.issue_note.setVisible(True)
+        else:
+            self.issue_note.setVisible(False)
 
         history = self.db.course_period_history(course.id)
         self.history.setRowCount(len(history))
