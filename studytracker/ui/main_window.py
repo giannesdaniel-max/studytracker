@@ -21,7 +21,6 @@ from studytracker.constants import (
     NAV_OVERVIEW,
     NAV_PLAN,
     NAV_REWARDS,
-    is_all_periods,
 )
 from studytracker.database import Database, DatabaseError
 from studytracker.icons import load_app_icon
@@ -256,15 +255,12 @@ class MainWindow(QMainWindow):
         preset_course_id: int | None = None,
         preset_date: str | None = None,
     ) -> None:
-        period = self.overview.current_period()
         dialog = SessionDialog(
             self.db,
             self,
             session=session,
             preset_course_id=preset_course_id,
             preset_date=preset_date,
-            preset_period=None if is_all_periods(period) else period,
-            preset_year=self.overview.current_year(),
         )
         if dialog.exec() != dialog.DialogCode.Accepted:
             self.refresh_all()

@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from studytracker.consistency import course_issues
+from studytracker.constants import is_course_passed
 from studytracker.database import Database, DatabaseError
 from studytracker.plan import (
     passed_groups,
@@ -62,6 +64,10 @@ class PlanScreen(QWidget):
         self.progress_label = QLabel("")
         self.progress_label.setObjectName("CompletionLine")
         root.addWidget(self.progress_label)
+        self.review_label = muted_label("")
+        self.review_label.setWordWrap(True)
+        self.review_label.setVisible(False)
+        root.addWidget(self.review_label)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -95,6 +101,15 @@ class PlanScreen(QWidget):
 
         remaining = remaining_groups(courses, hours_by_id, today=today)
         passed = passed_groups(courses)
+        review_count = sum(1 for course in courses if course_issues(course, today))
+        if review_count:
+            noun = "course needs" if review_count == 1 else "courses need"
+            self.review_label.setText(
+                f"{review_count} {noun} a sitting review. Stored values are unchanged until you save a correction."
+            )
+            self.review_label.setVisible(True)
+        else:
+            self.review_label.setVisible(False)
 
         self._body_layout.addWidget(subsection_title("Still to sit"))
         if remaining:
@@ -129,6 +144,12 @@ class PlanScreen(QWidget):
         if group.get("overdue"):
             title.setProperty("tone", "negative")
         layout.addWidget(title)
+        if group.get("overdue") and not passed:
+            layout.addWidget(
+                muted_label(
+                    "This sitting has ended. Record a retake to keep Not passed in and the next target in step. Nothing is changed until you save."
+                )
+            )
 
         table = QTableWidget(0, 5)
         table.setHorizontalHeaderLabels(
@@ -148,7 +169,8 @@ class PlanScreen(QWidget):
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
         table.setColumnWidth(0, 48)
-        table.setColumnWidth(4, 72)
+        action_width = 210 if group.get("overdue") and not passed else 72
+        table.setColumnWidth(4, action_width)
 
         members = group["courses"]
         table.setRowCount(len(members))
@@ -171,6 +193,11 @@ class PlanScreen(QWidget):
             actions = QWidget()
             action_layout = QHBoxLayout(actions)
             action_layout.setContentsMargins(4, 2, 4, 2)
+            action_layout.setSpacing(2)
+            if group.get("overdue") and not passed and not is_course_passed(course.status):
+                retake_btn = ghost_button("Record retake")
+                retake_btn.clicked.connect(lambda _=False, cid=course.id: self._record_retake(cid))
+                action_layout.addWidget(retake_btn)
             edit_btn = ghost_button("Edit")
             edit_btn.clicked.connect(lambda _=False, cid=course.id: self._edit_course(cid))
             action_layout.addWidget(edit_btn)
@@ -179,6 +206,9 @@ class PlanScreen(QWidget):
 
         table.cellDoubleClicked.connect(lambda row, _column, host=table: self._open_row(host, row))
         table.cellClicked.connect(lambda row, column, host=table: self._maybe_open_row(host, row, column))
+        table.resizeColumnToContents(2)
+        table.resizeColumnToContents(3)
+        table.setColumnWidth(4, action_width)
         self._fit_table(table)
         layout.addWidget(table)
         return panel
@@ -199,13 +229,10 @@ class PlanScreen(QWidget):
             return
         self._open_row(table, row)
 
-    def _edit_course(self, course_id: int) -> None:
-        course = self.db.get_course(course_id)
-        if course is None:
-            return
-        dialog = CourseDialog(
+    def _course_dialog(self, course, *, record_overdue_retake: bool = False) -> CourseDialog:
+        return CourseDialog(
             self,
-            title="Edit course",
+            title="Record retake" if record_overdue_retake else "Edit course",
             name=course.name,
             color=course.color_hex,
             status=course.status,
@@ -217,7 +244,30 @@ class PlanScreen(QWidget):
             failed_period=course.failed_period,
             failed_year=course.failed_year,
             semester=course.semester,
+            today=self._today or date.today(),
+            record_overdue_retake=record_overdue_retake,
         )
+
+    def _record_retake(self, course_id: int) -> None:
+        course = self.db.get_course(course_id)
+        if course is None:
+            return
+        dialog = self._course_dialog(course, record_overdue_retake=True)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            _apply_course_dialog(self.db, course.id, dialog.values())
+        except DatabaseError as exc:
+            QMessageBox.warning(self, "Course", str(exc))
+            return
+        self.refresh()
+        self.coursesChanged.emit()
+
+    def _edit_course(self, course_id: int) -> None:
+        course = self.db.get_course(course_id)
+        if course is None:
+            return
+        dialog = self._course_dialog(course)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
