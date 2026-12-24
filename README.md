@@ -1,23 +1,28 @@
 # StudyTracker
 
-An academic study ledger for university examination periods. It records study sessions by course and sitting, computes weighted effort, and shows a GitHub-style contribution heatmap.
+StudyTracker is a small desktop app I wrote to keep track of study hours during university exam periods. I wanted a record of what I actually sat down and did, split by course and by sitting, without putting that in a spreadsheet or an online account.
 
-The application is a local desktop program in Python (PySide6 + SQLite). All interface text is in English.
+It is a local Python program (PySide6 and SQLite). The interface is in English. A normal launch creates an empty database. Sample data is only used by the tests and the screenshot script.
 
-## Features
+The examination periods in the app are Winter, Spring, and September. A study date maps onto those sittings like this: January and February belong to Winter, March through June to Spring, July through September to September, and October through December to the following Winter.
 
-- Overview with hour statistics, a weekly bar chart, and a year heatmap
-- Split colours when more than one course is studied on the same day
-- Day breakdown with study-day numbering, editing, and backdated entry
-- Courses with history by sitting (`Winter`, `Spring`, `September`), retake memory, and the semester each course belongs to
-- Pass status for each course: passed sitting and optional date, a target examination period with hours studied so far, or a retake with the unsuccessful sitting and the next target
-- Related sittings fill each other in as suggestions: a study date or course target proposes the session sitting, a pass date proposes Passed in, and a retake proposes September or the same period one year later. Suggested values stay editable, and stored records are not rewritten unless you save a change
-- Plan page grouping remaining courses by target sitting, with study load, overdue targets, a prompt to record a retake, and passed courses by sitting
-- Twenty-four academic course colours, a custom `#RRGGBB` picker, and editing of an existing course name or colour
-- Progress distinctions with seals, progress lines, remaining work, and a compact next-rewards panel on Overview
-- JSON/CSV export, backup import, and a manual SQLite copy
+## What it does
 
-A normal launch creates an empty database. Demonstration data exists only for tests and screenshots.
+The window has five pages: Overview, Courses, Plan, Rewards, and Data.
+
+**Overview** shows total hours, hours this week, hours this month, and the number of active study days. Under that there is a weekly bar chart, a compact panel for the next few distinctions, and a year heatmap. If more than one course was studied on the same day, the heatmap cell is split by course colour. Clicking a day opens a breakdown with the study-day number, the sessions, and buttons to add, edit, or delete. Backdated entries are allowed.
+
+**Courses** lists each course with its semester, status, and hours. Opening a course shows its history by sitting, a heatmap for that course, and the session list. A course can be Not passed yet, Passed, or Retake. Passed can store the sitting and an optional date. Not passed yet can store a target sitting and the hours studied so far. Retake stores the unsuccessful sitting and the next target. You can also set the semester (1–10). There are 24 named course colours, plus a custom `#RRGGBB` picker, and you can change an existing course name or colour later.
+
+Related sittings fill in as suggestions. A study date or a course target proposes the session sitting. A pass date proposes Passed in. A retake proposes September, or the same period one year later. Odd semesters usually suggest Winter and even semesters usually suggest Spring. The suggested values stay editable, and stored records are not rewritten unless you save a change.
+
+**Plan** groups remaining courses by target sitting, with hours studied, overdue sittings, and a prompt to record a retake. Passed courses are grouped by the sitting they were passed in.
+
+**Rewards** is a list of distinctions based on hours, consecutive study days, courses, and similar milestones. Each one has a seal, a progress line, and the remaining work. Overview shows the next few of these in a smaller panel.
+
+**Data** can export JSON or CSV, import a JSON backup (this replaces the current archive after you confirm), and write a copy of the SQLite file.
+
+Times are entered in half-hour steps. Each session also has a difficulty and optional notes.
 
 ## Windows installation (PowerShell)
 
@@ -47,7 +52,7 @@ Add `-Desktop` if you also want a Desktop shortcut. The installer uses `pythonw.
 
 The installer script uses plain ASCII so Windows PowerShell 5.1 can parse it.
 
-StudyTracker then launches from the Taskbar under its own academic icon.
+After that, StudyTracker launches from the Taskbar with its own icon.
 
 ## Linux / macOS installation
 
@@ -59,7 +64,7 @@ pip install -r requirements.txt
 python -m studytracker
 ```
 
-On Linux the database is stored at `~/.local/share/StudyTracker/studytracker.db`.
+On Linux the database is stored at `~/.local/share/StudyTracker/studytracker.db`. On macOS it is stored at `~/Library/Application Support/StudyTracker/studytracker.db`.
 
 ## Tests
 
@@ -97,4 +102,4 @@ Each session duration is counted in 0.5 hour steps. Effort equals `hours × diff
 - Hard: 1.45
 - Very Hard: 1.7
 
-Daily heatmap shading follows the thresholds 2.0 / 4.5 / 7.5.
+Daily heatmap shading follows the thresholds 2.0 / 4.5 / 7.5. Those thresholds are applied to the day's weighted effort, not the raw hours.
