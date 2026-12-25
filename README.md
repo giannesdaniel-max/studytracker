@@ -6,6 +6,22 @@ It is a local Python program (PySide6 and SQLite). The interface is in English. 
 
 The examination periods in the app are Winter, Spring, and September. A study date maps onto those sittings like this: January and February belong to Winter, March through June to Spring, July through September to September, and October through December to the following Winter.
 
+## Screenshots
+
+These were taken from the demonstration database used by the screenshot script.
+
+![Overview with hours, weekly chart, next distinctions, and the year heatmap](docs/screenshots/01-overview.png)
+
+The Overview page shows total hours, the weekly chart, the next few distinctions, and the year heatmap. A selected day lists its sessions on the right.
+
+![Courses list with semester, standing, and hours](docs/screenshots/02-courses.png)
+
+The Courses page lists each course with its semester, standing, and hours. Opening a row shows that course's history.
+
+![Rewards page with locked and awarded distinctions](docs/screenshots/07-rewards.png)
+
+The Rewards page lists distinctions with a progress line. Awarded items keep their date; some can be earned more than once.
+
 ## What it does
 
 The window has five pages: Overview, Courses, Plan, Rewards, and Data.
@@ -18,9 +34,9 @@ Related sittings fill in as suggestions. A study date or a course target propose
 
 **Plan** groups remaining courses by target sitting, with hours studied, overdue sittings, and a prompt to record a retake. Passed courses are grouped by the sitting they were passed in.
 
-**Rewards** is a list of distinctions based on hours, consecutive study days, courses, and similar milestones. Each one has a seal, a progress line, and the remaining work. Overview shows the next few of these in a smaller panel.
+**Rewards** is a list of distinctions based on hours, consecutive study days, courses, and similar milestones. Hour milestones run through 1000 hours, course-hour milestones through 100 hours, and passed-course milestones through 40 courses. Each one has a seal, a progress line, and the remaining work. Overview shows the next few of these in a smaller panel.
 
-**Data** can export JSON or CSV, import a JSON backup (this replaces the current archive after you confirm), and write a copy of the SQLite file.
+**Data** can export JSON or CSV, import a JSON backup (this replaces the current archive after you confirm), and write a copy of the SQLite file. A backup is checked before anything is deleted. If a record is invalid, the current archive stays as it was.
 
 Times are entered in half-hour steps. Each session also has a difficulty and optional notes.
 
@@ -79,6 +95,8 @@ For offscreen screenshots:
 QT_QPA_PLATFORM=offscreen python scripts/capture_screenshots.py
 ```
 
+The images are written to `docs/screenshots/`.
+
 For a demonstration database:
 
 ```bash
@@ -103,3 +121,7 @@ Each session duration is counted in 0.5 hour steps. Effort equals `hours × diff
 - Very Hard: 1.7
 
 Daily heatmap shading follows the thresholds 2.0 / 4.5 / 7.5. Those thresholds are applied to the day's weighted effort, not the raw hours.
+
+## License
+
+MIT. See `LICENSE`.

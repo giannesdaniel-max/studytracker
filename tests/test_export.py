@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-from studytracker.database import Database
+import pytest
+
+from studytracker.database import Database, DatabaseError
 from studytracker.export import export_csv, export_json, import_json, sanitize_csv_cell
+from studytracker.timeutil import TimeValidationError
 
 
 def test_csv_formula_injection_safety() -> None:
@@ -58,3 +62,111 @@ def test_sqlite_backup(populated: Database, tmp_path: Path) -> None:
     copied = Database(dest)
     assert len(copied.list_sessions()) == len(populated.list_sessions())
     copied.close()
+
+
+def _archive_snapshot(db: Database) -> tuple[list[tuple], list[tuple], dict]:
+    courses = [
+        (
+            course.id,
+            course.name,
+            course.color_hex,
+            course.status,
+            course.semester,
+            course.passed_period,
+            course.target_period,
+            course.failed_period,
+        )
+        for course in db.list_courses()
+    ]
+    sessions = [
+        (
+            session.id,
+            session.course_id,
+            session.study_date,
+            session.start_time,
+            session.end_time,
+            session.notes,
+        )
+        for session in db.list_sessions()
+    ]
+    return courses, sessions, db.list_reward_rows()
+
+
+def test_malformed_json_import_leaves_existing_data_intact(
+    populated: Database, tmp_path: Path
+) -> None:
+    populated.upsert_reward("hours_total_10", "2026-12-01 10:00:00", 12.0)
+    before = _archive_snapshot(populated)
+    path = tmp_path / "broken-backup.json"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "courses": [
+                    {
+                        "id": 1,
+                        "name": "Imported Course",
+                        "color_hex": "#3B628F",
+                        "status": "Not passed yet",
+                    }
+                ],
+                "sessions": [
+                    {
+                        "course_id": 1,
+                        "exam_period": "Winter",
+                        "exam_year": 2026,
+                        "study_date": "not-a-date",
+                        "start_time": "09:00",
+                        "end_time": "10:00",
+                        "difficulty": 2,
+                        "notes": "broken",
+                    }
+                ],
+                "rewards": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises((DatabaseError, TimeValidationError, ValueError)):
+        import_json(populated, path)
+    assert _archive_snapshot(populated) == before
+    assert populated.get_course_by_name("Imported Course") is None
+    assert populated.get_course_by_name("Thermodynamics") is not None
+
+
+def test_replace_all_rolls_back_when_a_later_session_is_invalid(populated: Database) -> None:
+    before = _archive_snapshot(populated)
+    with pytest.raises((DatabaseError, TimeValidationError, ValueError)):
+        populated.replace_all(
+            [
+                {
+                    "id": 11,
+                    "name": "Imported Course",
+                    "color_hex": "#3B628F",
+                    "status": "Not passed yet",
+                }
+            ],
+            [
+                {
+                    "course_id": 11,
+                    "exam_period": "Winter",
+                    "exam_year": 2026,
+                    "study_date": "2026-11-03",
+                    "start_time": "09:00",
+                    "end_time": "10:00",
+                    "difficulty": 2,
+                    "notes": "ok",
+                },
+                {
+                    "course_id": 11,
+                    "exam_period": "Winter",
+                    "exam_year": 2026,
+                    "study_date": "2026-11-04",
+                    "start_time": "09:00",
+                    "end_time": "08:00",
+                    "difficulty": 2,
+                    "notes": "end before start",
+                },
+            ],
+        )
+    assert _archive_snapshot(populated) == before

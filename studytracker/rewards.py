@@ -41,6 +41,8 @@ HOUR_MILESTONES = (
     (300, "Enduring Application"),
     (400, "Distinguished Labour"),
     (500, "Magisterial Effort"),
+    (750, "Protracted Application"),
+    (1000, "Capstone Effort"),
 )
 
 PERIOD_HOUR_MILESTONES = (
@@ -71,12 +73,18 @@ COURSE_PASS_MILESTONES = (
     (3, "Three Examinations"),
     (5, "Five Examinations"),
     (10, "Ten Examinations"),
+    (15, "Fifteen Examinations"),
+    (20, "Twenty Examinations"),
+    (30, "Thirty Examinations"),
+    (40, "Forty Examinations"),
 )
 COURSE_HOUR_MILESTONES = (
     (10, "Course Opening"),
     (20, "Course Foundation"),
     (40, "Course Command"),
     (50, "Course Distinction"),
+    (75, "Course Authority"),
+    (100, "Course Culmination"),
 )
 COURSES_STUDIED_MILESTONES = (
     (3, "Three Courses"),
@@ -575,6 +583,8 @@ def _unit_for(state: RewardState) -> str:
         "course_hours_20",
         "course_hours_40",
         "course_hours_50",
+        "course_hours_75",
+        "course_hours_100",
     }:
         return "hours"
     if (

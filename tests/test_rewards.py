@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from studytracker.database import Database
-from studytracker.models import RewardState
+from studytracker.models import Course, RewardState, Session
 from studytracker.rewards import (
+    COURSE_HOUR_MILESTONES,
+    COURSE_PASS_MILESTONES,
+    HOUR_MILESTONES,
     compute_progress,
     evaluate_rewards,
     format_completion_line,
@@ -111,7 +114,7 @@ def test_reward_catalogue_is_broad_and_keeps_legacy_keys() -> None:
     defs = reward_definitions()
     keys = {item.key for item in defs}
     categories = {item.category for item in defs}
-    assert 50 <= len(defs) <= 60
+    assert 60 <= len(defs) <= 80
     assert categories == {"Hours", "Consistency", "Depth", "Courses"}
     for key in (
         "hours_total_10",
@@ -136,11 +139,17 @@ def test_reward_catalogue_is_broad_and_keeps_legacy_keys() -> None:
         "multi_course_day",
         "hours_total_5",
         "hours_total_500",
+        "hours_total_750",
+        "hours_total_1000",
         "return_gap_7",
         "early_study",
         "late_study",
         "courses_passed_1",
+        "courses_passed_15",
+        "courses_passed_40",
         "course_hours_20",
+        "course_hours_75",
+        "course_hours_100",
         "courses_studied_5",
     ):
         assert key in keys
@@ -226,6 +235,75 @@ def test_morning_reading_groups_and_passed_course_repeats(db: Database) -> None:
     passed = next(state for state in states if state.reward_key == "courses_passed_1")
     assert passed.times == 2
     assert other.status == "Passed"
+
+
+def _session(*, hours: float, course_id: int = 1, study_date: str = "2026-12-01") -> Session:
+    return Session(
+        id=1,
+        course_id=course_id,
+        exam_period="Winter",
+        exam_year=2026,
+        study_date=study_date,
+        start_time="09:00",
+        end_time="17:00",
+        duration_hours=hours,
+        difficulty=2,
+        notes="",
+        created_at="2026-12-01 09:00:00",
+    )
+
+
+def _passed_course(course_id: int) -> Course:
+    return Course(
+        id=course_id,
+        name=f"Course {course_id}",
+        color_hex="#8F3D4C",
+        status="Passed",
+        created_at="2026-01-01 00:00:00",
+        passed_period="Winter",
+        passed_year=2026,
+        passed_date="2026-12-01",
+    )
+
+
+def test_higher_tier_milestones_are_in_the_catalogue() -> None:
+    hour_targets = {hours for hours, _ in HOUR_MILESTONES}
+    course_hour_targets = {hours for hours, _ in COURSE_HOUR_MILESTONES}
+    pass_targets = {count for count, _ in COURSE_PASS_MILESTONES}
+    assert {750, 1000} <= hour_targets
+    assert {75, 100} <= course_hour_targets
+    assert {15, 20, 30, 40} <= pass_targets
+    titles = {title for _, title in HOUR_MILESTONES}
+    assert "Protracted Application" in titles
+    assert "Capstone Effort" in titles
+    defs = {item.key: item for item in reward_definitions()}
+    assert defs["hours_total_750"].title == "Protracted Application · 750 h overall"
+    assert defs["course_hours_100"].title == "Course Culmination · 100 h"
+    assert defs["courses_passed_15"].repeatable
+    assert defs["courses_passed_40"].target == 40.0
+
+
+def test_higher_tier_progress_and_repeat_counts() -> None:
+    sessions = [_session(hours=750.0)]
+    progress = compute_progress(sessions)
+    assert progress["hours_total_750"] == 750.0
+    assert progress["hours_total_1000"] == 750.0
+    thousand = compute_progress([_session(hours=1000.0)])
+    assert thousand["hours_total_1000"] == 1000.0
+
+    course_progress = compute_progress([_session(hours=80.0)])
+    assert course_progress["course_hours_75"] == 80.0
+    assert course_progress["course_hours_100"] == 80.0
+
+    courses = [_passed_course(index) for index in range(1, 31)]
+    pass_progress = compute_progress([], courses)
+    repeats = compute_repeats([], courses)
+    assert pass_progress["courses_passed_15"] == 30.0
+    assert pass_progress["courses_passed_30"] == 30.0
+    assert pass_progress["courses_passed_40"] == 30.0
+    assert repeats["courses_passed_15"][0] == 2
+    assert repeats["courses_passed_30"][0] == 1
+    assert repeats["courses_passed_40"][0] == 0
 
 
 def test_existing_earned_hour_reward_stays_single(db: Database) -> None:

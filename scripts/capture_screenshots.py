@@ -34,7 +34,7 @@ def grab(widget, path: Path) -> None:
 
 
 def main() -> None:
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "/opt/cursor/artifacts")
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "docs" / "screenshots")
     db_path = Path("/tmp/studytracker-demo.db")
     if db_path.exists():
         db_path.unlink()
