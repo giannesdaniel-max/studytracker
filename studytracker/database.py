@@ -927,55 +927,211 @@ class Database:
             for row in rows
         ]
 
-    def replace_all(
+    def _prepare_import_course(
+        self,
+        course: Any,
+        *,
+        used_colors: list[str],
+        used_names: set[str],
+    ) -> dict[str, Any]:
+        if not isinstance(course, dict):
+            raise DatabaseError("Each backup course must be an object.")
+        if "name" not in course:
+            raise DatabaseError("Each backup course needs a name.")
+        color = course.get("color_hex") or next_palette_color(used_colors)
+        clean_name, color, status = self._validate_course_fields(
+            course.get("name", ""),
+            color,
+            course.get("status", DEFAULT_COURSE_STATUS),
+        )
+        if clean_name.casefold() in used_names:
+            raise DatabaseError("A course with this name already exists.")
+        semester_value = self._validate_semester(course.get("semester"))
+        (
+            passed_period,
+            passed_year,
+            passed_date,
+            target_period,
+            target_year,
+            failed_period,
+            failed_year,
+        ) = self._validate_pass_fields(
+            status,
+            course.get("passed_period"),
+            course.get("passed_year"),
+            course.get("passed_date"),
+            course.get("target_period"),
+            course.get("target_year"),
+            course.get("failed_period"),
+            course.get("failed_year"),
+        )
+        original_id = None
+        if "id" in course and course["id"] not in (None, ""):
+            try:
+                original_id = int(course["id"])
+            except (TypeError, ValueError) as exc:
+                raise DatabaseError("Each backup course id must be an integer.") from exc
+        used_names.add(clean_name.casefold())
+        used_colors.append(color)
+        return {
+            "original_id": original_id,
+            "name": clean_name,
+            "color_hex": color,
+            "status": status,
+            "passed_period": passed_period,
+            "passed_year": passed_year,
+            "passed_date": passed_date,
+            "target_period": target_period,
+            "target_year": target_year,
+            "failed_period": failed_period,
+            "failed_year": failed_year,
+            "semester": semester_value,
+        }
+
+    def _prepare_import_session(
+        self,
+        session: Any,
+        *,
+        known_course_ids: set[int] | None,
+    ) -> dict[str, Any]:
+        if not isinstance(session, dict):
+            raise DatabaseError("Each backup session must be an object.")
+        try:
+            course_id = int(session["course_id"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DatabaseError("Each backup session needs a course id.") from exc
+        if known_course_ids is not None and course_id not in known_course_ids:
+            raise DatabaseError("A backup session refers to a course that is not in the backup.")
+        period = normalize_exam_period(session.get("exam_period"))
+        if period not in EXAM_PERIODS:
+            raise DatabaseError("Invalid examination period.")
+        try:
+            year = int(session.get("exam_year"))
+        except (TypeError, ValueError) as exc:
+            raise DatabaseError("The year must be an integer.") from exc
+        if year < 1990 or year > 2100:
+            raise DatabaseError("Invalid examination year.")
+        study_date = session.get("study_date")
+        parse_iso_date(study_date)
+        start_time = session.get("start_time")
+        end_time = session.get("end_time")
+        hours = duration_hours(start_time, end_time)
+        try:
+            diff = int(session.get("difficulty"))
+        except (TypeError, ValueError) as exc:
+            raise DatabaseError("Difficulty must be an integer from 1 to 4.") from exc
+        if diff not in DIFFICULTY_LABELS:
+            raise DatabaseError("Difficulty must be an integer from 1 to 4.")
+        return {
+            "course_id": course_id,
+            "exam_period": period,
+            "exam_year": year,
+            "study_date": study_date,
+            "start_time": start_time,
+            "end_time": end_time,
+            "duration_hours": hours,
+            "difficulty": diff,
+            "notes": (session.get("notes") or "").strip(),
+        }
+
+    def _prepare_import_reward(self, reward: Any) -> dict[str, Any]:
+        if not isinstance(reward, dict):
+            raise DatabaseError("Each backup reward must be an object.")
+        reward_key = str(reward.get("reward_key") or "").strip()
+        if not reward_key:
+            raise DatabaseError("Each backup reward needs a reward key.")
+        try:
+            progress = float(reward.get("progress") or 0)
+        except (TypeError, ValueError) as exc:
+            raise DatabaseError("Reward progress must be a number.") from exc
+        unlocked_at = reward.get("unlocked_at")
+        if unlocked_at is not None:
+            unlocked_at = str(unlocked_at)
+        return {
+            "reward_key": reward_key,
+            "unlocked_at": unlocked_at,
+            "progress": progress,
+        }
+
+    def _prepare_replace_all(
         self,
         courses: Iterable[dict[str, Any]],
         sessions: Iterable[dict[str, Any]],
-        rewards: Iterable[dict[str, Any]] | None = None,
-    ) -> None:
-        self._conn.execute("DELETE FROM sessions")
-        self._conn.execute("DELETE FROM courses")
-        self._conn.execute("DELETE FROM rewards")
-        id_map: dict[int, int] = {}
+        rewards: Iterable[dict[str, Any]] | None,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+        prepared_courses: list[dict[str, Any]] = []
+        used_colors: list[str] = []
+        used_names: set[str] = set()
+        original_ids: set[int] = set()
+        courses_have_ids = True
         for course in courses:
-            created = self.add_course(
-                course["name"],
-                course.get("color_hex"),
-                course.get("status", DEFAULT_COURSE_STATUS),
-                passed_period=course.get("passed_period"),
-                passed_year=course.get("passed_year"),
-                passed_date=course.get("passed_date"),
-                target_period=course.get("target_period"),
-                target_year=course.get("target_year"),
-                failed_period=course.get("failed_period"),
-                failed_year=course.get("failed_year"),
-                semester=course.get("semester"),
+            prepared = self._prepare_import_course(
+                course, used_colors=used_colors, used_names=used_names
             )
-            if "id" in course:
-                id_map[int(course["id"])] = created.id
-        for session in sessions:
-            original_course_id = int(session["course_id"])
-            mapped = id_map.get(original_course_id, original_course_id)
-            self.add_session(
-                mapped,
+            prepared_courses.append(prepared)
+            if prepared["original_id"] is None:
+                courses_have_ids = False
+            else:
+                original_ids.add(int(prepared["original_id"]))
+        known_course_ids = original_ids if prepared_courses and courses_have_ids else None
+        prepared_sessions = [
+            self._prepare_import_session(session, known_course_ids=known_course_ids)
+            for session in sessions
+        ]
+        prepared_rewards = [self._prepare_import_reward(reward) for reward in (rewards or [])]
+        return prepared_courses, prepared_sessions, prepared_rewards
+
+    def _insert_course_row(self, course: dict[str, Any]) -> int:
+        try:
+            cur = self._conn.execute(
+                """
+                INSERT INTO courses (
+                    name, color_hex, status, passed_period, passed_year, passed_date,
+                    target_period, target_year, failed_period, failed_year, semester, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    course["name"],
+                    course["color_hex"],
+                    course["status"],
+                    course["passed_period"],
+                    course["passed_year"],
+                    course["passed_date"],
+                    course["target_period"],
+                    course["target_year"],
+                    course["failed_period"],
+                    course["failed_year"],
+                    course["semester"],
+                    now_iso(),
+                ),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise DatabaseError("A course with this name already exists.") from exc
+        return int(cur.lastrowid)
+
+    def _insert_session_row(self, session: dict[str, Any]) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO sessions (
+                course_id, exam_period, exam_year, study_date, start_time, end_time,
+                duration_hours, difficulty, notes, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session["course_id"],
                 session["exam_period"],
-                int(session["exam_year"]),
+                session["exam_year"],
                 session["study_date"],
                 session["start_time"],
                 session["end_time"],
-                int(session["difficulty"]),
-                session.get("notes", ""),
-            )
-        if rewards:
-            for reward in rewards:
-                self.upsert_reward(
-                    reward["reward_key"],
-                    reward.get("unlocked_at"),
-                    float(reward.get("progress") or 0),
-                )
-        self._conn.commit()
+                session["duration_hours"],
+                session["difficulty"],
+                session["notes"],
+                now_iso(),
+            ),
+        )
 
-    def upsert_reward(self, reward_key: str, unlocked_at: str | None, progress: float) -> None:
+    def _upsert_reward_row(self, reward_key: str, unlocked_at: str | None, progress: float) -> None:
         self._conn.execute(
             """
             INSERT INTO rewards (reward_key, unlocked_at, progress)
@@ -986,6 +1142,46 @@ class Database:
             """,
             (reward_key, unlocked_at, float(progress)),
         )
+
+    def replace_all(
+        self,
+        courses: Iterable[dict[str, Any]],
+        sessions: Iterable[dict[str, Any]],
+        rewards: Iterable[dict[str, Any]] | None = None,
+    ) -> None:
+        prepared_courses, prepared_sessions, prepared_rewards = self._prepare_replace_all(
+            courses, sessions, rewards
+        )
+        try:
+            self._conn.execute("DELETE FROM sessions")
+            self._conn.execute("DELETE FROM courses")
+            self._conn.execute("DELETE FROM rewards")
+            id_map: dict[int, int] = {}
+            for course in prepared_courses:
+                created_id = self._insert_course_row(course)
+                if course["original_id"] is not None:
+                    id_map[int(course["original_id"])] = created_id
+            for session in prepared_sessions:
+                original_course_id = int(session["course_id"])
+                mapped = id_map.get(original_course_id, original_course_id)
+                if self.get_course(mapped) is None:
+                    raise DatabaseError("The course does not exist.")
+                payload = dict(session)
+                payload["course_id"] = mapped
+                self._insert_session_row(payload)
+            for reward in prepared_rewards:
+                self._upsert_reward_row(
+                    reward["reward_key"],
+                    reward["unlocked_at"],
+                    reward["progress"],
+                )
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def upsert_reward(self, reward_key: str, unlocked_at: str | None, progress: float) -> None:
+        self._upsert_reward_row(reward_key, unlocked_at, progress)
         self._conn.commit()
 
     def list_reward_rows(self) -> dict[str, dict[str, Any]]:
