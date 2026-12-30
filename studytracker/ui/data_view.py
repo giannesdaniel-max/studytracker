@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -28,12 +29,18 @@ class DataScreen(QWidget):
         self._on_changed = None
         self._on_status = None
 
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        root = QVBoxLayout(body)
         root.setContentsMargins(18, 16, 18, 16)
         root.addWidget(section_title("Data"))
-        root.addWidget(
-            muted_label("Export, restore, and back up the local SQLite archive.")
-        )
+        intro = muted_label("Export, restore, and back up the local SQLite archive.")
+        intro.setWordWrap(True)
+        root.addWidget(intro)
 
         path_panel = QFrame()
         path_panel.setObjectName("Panel")
@@ -48,25 +55,19 @@ class DataScreen(QWidget):
         actions = QFrame()
         actions.setObjectName("Panel")
         actions_layout = QVBoxLayout(actions)
-        row1 = QHBoxLayout()
         export_json_btn = primary_button("Export JSON")
         export_csv_btn = secondary_button("Export CSV")
         export_json_btn.clicked.connect(self._export_json)
         export_csv_btn.clicked.connect(self._export_csv)
-        row1.addWidget(export_json_btn)
-        row1.addWidget(export_csv_btn)
-        row1.addStretch()
-        actions_layout.addLayout(row1)
+        actions_layout.addWidget(export_json_btn)
+        actions_layout.addWidget(export_csv_btn)
 
-        row2 = QHBoxLayout()
         import_btn = secondary_button("Import / Restore JSON")
         backup_btn = secondary_button("SQLite backup")
         import_btn.clicked.connect(self._import_json)
         backup_btn.clicked.connect(self._backup)
-        row2.addWidget(import_btn)
-        row2.addWidget(backup_btn)
-        row2.addStretch()
-        actions_layout.addLayout(row2)
+        actions_layout.addWidget(import_btn)
+        actions_layout.addWidget(backup_btn)
         root.addWidget(actions)
 
         note = muted_label(
@@ -76,6 +77,8 @@ class DataScreen(QWidget):
         note.setWordWrap(True)
         root.addWidget(note)
         root.addStretch()
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
 
     def set_changed_callback(self, callback) -> None:
         self._on_changed = callback

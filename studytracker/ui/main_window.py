@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -33,6 +34,10 @@ from studytracker.ui.plan_view import PlanScreen
 from studytracker.ui.rewards_view import RewardsScreen
 from studytracker.ui.theme import academic_font
 
+NARROW_WINDOW = 860
+SIDEBAR_WIDE = 200
+SIDEBAR_NARROW = 0
+
 
 class MainWindow(QMainWindow):
     def __init__(self, db: Database) -> None:
@@ -43,25 +48,26 @@ class MainWindow(QMainWindow):
         if not icon.isNull():
             self.setWindowIcon(icon)
         self.resize(1380, 900)
-        self.setMinimumSize(1100, 740)
+        self.setMinimumSize(640, 480)
         self.setFont(academic_font(12))
         self._settings = QSettings("StudyTracker", "StudyTracker")
         self._restore_geometry()
 
         root = QWidget()
         root.setObjectName("Root")
-        layout = QHBoxLayout(root)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        self._root_layout = QHBoxLayout(root)
+        self._root_layout.setContentsMargins(0, 0, 0, 0)
+        self._root_layout.setSpacing(0)
 
-        sidebar = QWidget()
-        sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(220)
-        side_layout = QVBoxLayout(sidebar)
+        self.sidebar = QWidget()
+        self.sidebar.setObjectName("Sidebar")
+        self.sidebar.setFixedWidth(SIDEBAR_WIDE)
+        side_layout = QVBoxLayout(self.sidebar)
         side_layout.setContentsMargins(16, 20, 16, 16)
         side_layout.setSpacing(8)
         title = QLabel("StudyTracker")
         title.setObjectName("AppTitle")
+        title.setWordWrap(True)
         subtitle = QLabel("Academic study ledger")
         subtitle.setObjectName("AppSubtitle")
         subtitle.setWordWrap(True)
@@ -80,12 +86,32 @@ class MainWindow(QMainWindow):
         side_layout.addStretch()
         footer = QLabel("StudyTracker · v0.2")
         footer.setObjectName("LedgerMark")
+        footer.setWordWrap(True)
         side_layout.addWidget(footer)
-        layout.addWidget(sidebar)
+        self._root_layout.addWidget(self.sidebar)
 
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)
+
+        self.top_nav = QWidget()
+        self.top_nav.setObjectName("Sidebar")
+        top_layout = QHBoxLayout(self.top_nav)
+        top_layout.setContentsMargins(8, 8, 8, 8)
+        top_layout.setSpacing(4)
+        self._top_nav_buttons: dict[str, QPushButton] = {}
+        for key in (NAV_OVERVIEW, NAV_COURSES, NAV_PLAN, NAV_REWARDS, NAV_DATA):
+            button = QPushButton(key)
+            button.setObjectName("NavButton")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
+            button.setMinimumWidth(64)
+            button.clicked.connect(lambda _=False, name=key: self.show_page(name))
+            top_layout.addWidget(button)
+            self._top_nav_buttons[key] = button
+        self.top_nav.setVisible(False)
+        right.addWidget(self.top_nav)
+
         self.banner = QLabel("")
         self.banner.setObjectName("Banner")
         self.banner.setVisible(False)
@@ -113,7 +139,7 @@ class MainWindow(QMainWindow):
 
         right_host = QWidget()
         right_host.setLayout(right)
-        layout.addWidget(right_host, 1)
+        self._root_layout.addWidget(right_host, 1)
         self.setCentralWidget(root)
         self.statusBar().showMessage("Ready")
 
@@ -141,6 +167,18 @@ class MainWindow(QMainWindow):
         self._install_shortcuts()
         evaluate_rewards(self.db, persist=True)
         self.show_page(NAV_OVERVIEW)
+        self._apply_chrome()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._apply_chrome()
+
+    def _apply_chrome(self) -> None:
+        narrow = self.width() < NARROW_WINDOW
+        self.sidebar.setVisible(not narrow)
+        self.top_nav.setVisible(narrow)
+        if not narrow:
+            self.sidebar.setFixedWidth(SIDEBAR_WIDE)
 
     def _restore_geometry(self) -> None:
         geometry = self._settings.value("geometry")
@@ -162,6 +200,13 @@ class MainWindow(QMainWindow):
     def show_status(self, text: str) -> None:
         self.statusBar().showMessage(text, 6000)
 
+    def _set_nav_active(self, name: str) -> None:
+        for mapping in (self._nav_buttons, self._top_nav_buttons):
+            for key, button in mapping.items():
+                button.setProperty("active", "true" if key == name else "false")
+                button.style().unpolish(button)
+                button.style().polish(button)
+
     def show_page(self, name: str) -> None:
         mapping = {
             NAV_OVERVIEW: self.overview,
@@ -175,17 +220,14 @@ class MainWindow(QMainWindow):
             self._sync_course_filters()
         if name == NAV_PLAN:
             self.plan.refresh()
-        if name == NAV_REWARDS:
-            self.rewards.refresh()
         if name == NAV_DATA:
             self.data.refresh()
         if name == NAV_OVERVIEW:
             self.overview.refresh()
         self.stack.setCurrentWidget(widget)
-        for key, button in self._nav_buttons.items():
-            button.setProperty("active", "true" if key == name else "false")
-            button.style().unpolish(button)
-            button.style().polish(button)
+        if name == NAV_REWARDS:
+            self.rewards.refresh()
+        self._set_nav_active(name)
 
     def open_course(self, course_id: int, origin: str | None = None) -> None:
         if origin:
@@ -197,10 +239,7 @@ class MainWindow(QMainWindow):
         self.course_detail.show_course(course_id, self.overview.current_year())
         self.stack.setCurrentWidget(self.course_detail)
         highlight = NAV_PLAN if self._course_origin == NAV_PLAN else NAV_COURSES
-        for key, button in self._nav_buttons.items():
-            button.setProperty("active", "true" if key == highlight else "false")
-            button.style().unpolish(button)
-            button.style().polish(button)
+        self._set_nav_active(highlight)
 
     def _leave_course_detail(self) -> None:
         self.show_page(self._course_origin if self._course_origin in (NAV_COURSES, NAV_PLAN) else NAV_COURSES)

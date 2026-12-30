@@ -7,10 +7,12 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -34,6 +36,7 @@ from studytracker.constants import (
 )
 from studytracker.database import Database, DatabaseError
 from studytracker.models import format_course_standing
+from studytracker.sittings import heatmap_span_for_view
 from studytracker.stats import day_summaries
 from studytracker.timeutil import format_table_date
 from studytracker.ui.dialogs import CourseDialog
@@ -84,33 +87,44 @@ class CoursesScreen(QWidget):
         self._year: int | None = 2026
         self._pass_filter = FILTER_ALL
 
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        root = QVBoxLayout(body)
         root.setContentsMargins(18, 16, 18, 16)
         header = QHBoxLayout()
         titles = QVBoxLayout()
         titles.addWidget(section_title("Courses"))
-        titles.addWidget(muted_label("Each course keeps a full history by examination period."))
+        subtitle = muted_label("Each course keeps a full history by examination period.")
+        subtitle.setWordWrap(True)
+        titles.addWidget(subtitle)
         header.addLayout(titles, 1)
         add = primary_button("+ New Course")
         add.clicked.connect(self._add_course)
         header.addWidget(add)
         root.addLayout(header)
 
-        filters = QHBoxLayout()
+        filters_host = QWidget()
+        filters = QGridLayout(filters_host)
+        filters.setContentsMargins(0, 0, 0, 0)
+        filters.setHorizontalSpacing(6)
+        filters.setVerticalSpacing(6)
         self.pass_group = QButtonGroup(self)
         self.pass_group.setExclusive(True)
         self._pass_buttons: dict[str, QPushButton] = {}
-        for label in COURSE_PASS_FILTERS:
+        for index, label in enumerate(COURSE_PASS_FILTERS):
             button = QPushButton(label)
             button.setObjectName("FilterButton")
             button.setCheckable(True)
             self.pass_group.addButton(button)
             button.clicked.connect(self.refresh)
-            filters.addWidget(button)
+            filters.addWidget(button, index // 2, index % 2)
             self._pass_buttons[label] = button
         self._pass_buttons[FILTER_ALL].setChecked(True)
-        filters.addStretch()
-        root.addLayout(filters)
+        root.addWidget(filters_host)
 
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
@@ -122,19 +136,26 @@ class CoursesScreen(QWidget):
         self.table.setAlternatingRowColors(True)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(0, 48)
-        self.table.setColumnWidth(6, 188)
+        self.table.setColumnWidth(0, 36)
+        self.table.setColumnWidth(6, 168)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.table.setWordWrap(True)
         self.table.cellDoubleClicked.connect(self._open_row)
         root.addWidget(self.table, 1)
 
         hint = muted_label("Double-click a course to open its history page. Use Edit to change the name, semester, or status.")
+        hint.setWordWrap(True)
         root.addWidget(hint)
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
 
     def set_context(self, period: str, year: int | None) -> None:
         self._period = period
@@ -217,9 +238,9 @@ class CoursesScreen(QWidget):
             action_layout.addWidget(edit_btn)
             action_layout.addWidget(delete_btn)
             self.table.setCellWidget(row, 6, actions)
-            self.table.setRowHeight(row, 40)
-        self.table.setColumnWidth(0, 48)
-        self.table.setColumnWidth(6, 188)
+            self.table.setRowHeight(row, 44)
+        self.table.setColumnWidth(0, 36)
+        self.table.setColumnWidth(6, 168)
 
     def _open_row(self, row: int, _column: int) -> None:
         item = self.table.item(row, 1)
@@ -302,7 +323,13 @@ class CourseDetailScreen(QWidget):
         self.course_id: int | None = None
         self._year = 2026
 
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        root = QVBoxLayout(body)
         root.setContentsMargins(18, 16, 18, 16)
         top = QHBoxLayout()
         back = secondary_button("Back")
@@ -322,8 +349,11 @@ class CourseDetailScreen(QWidget):
         header.addWidget(self.swatch)
         titles = QVBoxLayout()
         self.title = section_title("Course")
+        self.title.setWordWrap(True)
         self.subtitle = muted_label("")
+        self.subtitle.setWordWrap(True)
         self.standing = muted_label("")
+        self.standing.setWordWrap(True)
         self.issue_note = muted_label("")
         self.issue_note.setWordWrap(True)
         self.issue_note.setVisible(False)
@@ -332,15 +362,20 @@ class CourseDetailScreen(QWidget):
         titles.addWidget(self.standing)
         titles.addWidget(self.issue_note)
         header.addLayout(titles, 1)
+        root.addLayout(header)
+        actions = QHBoxLayout()
         self.edit_course_btn = ghost_button("Edit course")
         self.edit_course_btn.clicked.connect(self._edit_course)
-        header.addWidget(self.edit_course_btn)
         self.delete_course_btn = danger_button("Delete course")
         self.delete_course_btn.clicked.connect(self._delete_course)
-        header.addWidget(self.delete_course_btn)
-        root.addLayout(header)
+        actions.addWidget(self.edit_course_btn)
+        actions.addWidget(self.delete_course_btn)
+        actions.addStretch()
+        root.addLayout(actions)
 
-        root.addWidget(muted_label("Examination period history"))
+        history_label = muted_label("Examination period history")
+        history_label.setWordWrap(True)
+        root.addWidget(history_label)
         self.history = QTableWidget(0, 5)
         self.history.setHorizontalHeaderLabels(
             ["Period", "Year", "Hours", "Sessions", "Days"]
@@ -357,14 +392,23 @@ class CourseDetailScreen(QWidget):
         heat_header = QHBoxLayout()
         heat_header.addWidget(muted_label("Course heatmap"))
         heat_header.addStretch()
-        self.legend = HeatmapLegend(base_color="#3D7A5E")
-        heat_header.addWidget(self.legend)
         heat_layout.addLayout(heat_header)
+        self.legend = HeatmapLegend(base_color="#3D7A5E")
+        heat_layout.addWidget(self.legend)
         self.heatmap = ContributionHeatmap()
-        heat_layout.addWidget(self.heatmap)
+        heat_scroll = QScrollArea()
+        heat_scroll.setWidgetResizable(False)
+        heat_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        heat_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        heat_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        heat_scroll.setWidget(self.heatmap)
+        heat_scroll.setMinimumHeight(150)
+        heat_layout.addWidget(heat_scroll)
         root.addWidget(heat_panel)
 
-        root.addWidget(muted_label("Session ledger"))
+        ledger_label = muted_label("Session ledger")
+        ledger_label.setWordWrap(True)
+        root.addWidget(ledger_label)
         self.sessions = QTableWidget(0, 7)
         self.sessions.setHorizontalHeaderLabels(
             ["Date", "Period", "Interval", "Duration", "Difficulty", "Notes", "Actions"]
@@ -378,7 +422,13 @@ class CourseDetailScreen(QWidget):
         header.setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(6, QHeaderView.ResizeMode.ResizeToContents)
         self.sessions.setColumnWidth(4, 128)
+        self.sessions.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.sessions.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+        self.sessions.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.sessions.setWordWrap(True)
         root.addWidget(self.sessions, 1)
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
 
     def show_course(self, course_id: int, year: int) -> None:
         self.course_id = course_id
@@ -431,10 +481,10 @@ class CourseDetailScreen(QWidget):
             self.history.setRowHeight(row, 32)
         self._fit_history_table()
 
-        summaries = day_summaries(
-            self.db, course_id=course.id, calendar_year=self._year
-        )
-        self.heatmap.set_year(self._year)
+        summaries = day_summaries(self.db, course_id=course.id)
+        start, end = heatmap_span_for_view("All", self._year)
+        self.heatmap.set_range(start, end)
+        self.heatmap.resize(self.heatmap.sizeHint())
         self.heatmap.set_summaries(summaries)
 
         sessions = list(reversed(self.db.list_sessions(course_id=course.id)))

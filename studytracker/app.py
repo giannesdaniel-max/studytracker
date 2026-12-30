@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import sys
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
 from studytracker.database import Database
@@ -14,6 +16,9 @@ from studytracker.ui.theme import apply_theme
 
 def create_app(argv: list[str] | None = None) -> QApplication:
     set_windows_app_id()
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
     app = QApplication.instance() or QApplication(argv or sys.argv)
     apply_theme(app)
     icon = load_app_icon()

@@ -296,7 +296,7 @@ def build_stylesheet(family: str) -> str:
         background-color: {COLOR_SECONDARY};
         color: {COLOR_TEXT};
         border: 1px solid {COLOR_BORDER};
-        min-width: 110px;
+        min-width: 72px;
         font-size: 12px;
     }}
     QPushButton#DifficultyButton:checked {{
