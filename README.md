@@ -4,7 +4,7 @@ StudyTracker is a small desktop app I wrote to keep track of study hours during 
 
 It is a local Python program (PySide6 and SQLite). The interface is in English. A normal launch creates an empty database. Sample data is only used by the tests and the screenshot script.
 
-The examination periods in the app are Winter, Spring, and September. A study date maps onto those sittings like this: January and February belong to Winter, March through June to Spring, July through September to September, and October through December to the following Winter.
+The examination periods in the app are Winter, Spring, and September. An exam period is identified by the academic year in which its studying starts. Winter 2026 covers study from October 2026 through the January and February 2027 examinations. Spring 2026 covers March through the June 2026 examinations. September 2026 covers July through the September 2026 examinations. January and February therefore belong to the previous Winter sitting, so a session on 15 January 2027 is Winter 2026.
 
 ## Screenshots
 

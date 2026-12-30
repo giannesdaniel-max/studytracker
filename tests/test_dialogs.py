@@ -45,7 +45,7 @@ def test_new_session_infers_sitting_from_date_and_course_target(qapp, tmp_path: 
     )
     payload = dated.payload()
     assert payload["exam_period"] == "Winter"
-    assert payload["exam_year"] == 2027
+    assert payload["exam_year"] == 2026
     assert "Filled automatically from the study date" in dated.period_hint.text()
     dated.close()
 
@@ -56,18 +56,42 @@ def test_new_session_infers_sitting_from_date_and_course_target(qapp, tmp_path: 
         today=today,
     )
     payload = targeted_dialog.payload()
-    assert payload["exam_period"] == "Winter"
-    assert payload["exam_year"] == 2027
+    assert payload["exam_period"] == "Spring"
+    assert payload["exam_year"] == 2026
+    assert "Filled automatically from the study date" in targeted_dialog.period_hint.text()
     assert "course target sitting" in targeted_dialog.period_hint.text()
-    targeted_dialog.period_combo.setCurrentText("Spring")
+    targeted_dialog.period_combo.setCurrentText("Winter")
     targeted_dialog.year_spin.setValue(2026)
     targeted_dialog.date_edit.setDate(QDate(2026, 5, 20))
     qapp.processEvents()
     kept = targeted_dialog.payload()
-    assert kept["exam_period"] == "Spring"
+    assert kept["exam_period"] == "Winter"
     assert kept["exam_year"] == 2026
     assert "You can keep the value you chose" in targeted_dialog.period_hint.text()
     targeted_dialog.close()
+    db.close()
+
+
+def test_session_defaults_for_december_january_and_february(qapp, tmp_path: Path) -> None:
+    db = Database(tmp_path / "session-winter.db")
+    course = db.add_course(
+        "Thermodynamics",
+        "#8F3D4C",
+        "Not passed yet",
+        target_period="Winter",
+        target_year=2027,
+    )
+    for study_date in ("2026-12-30", "2027-01-01", "2027-02-10"):
+        dialog = SessionDialog(
+            db,
+            preset_course_id=course.id,
+            preset_date=study_date,
+            today=date(2026, 12, 30),
+        )
+        payload = dialog.payload()
+        assert payload["exam_period"] == "Winter"
+        assert payload["exam_year"] == 2026
+        dialog.close()
     db.close()
 
 
@@ -85,7 +109,7 @@ def test_editing_session_keeps_saved_sitting(qapp, tmp_path: Path) -> None:
     payload = dialog.payload()
     assert payload["exam_period"] == "Winter"
     assert payload["exam_year"] == 2026
-    assert "Suggested sitting" in dialog.period_hint.text()
+    assert "course target sitting is Winter 2027" in dialog.period_hint.text()
     dialog.close()
     stored = db.get_session(session.id)
     assert stored is not None
@@ -143,16 +167,16 @@ def test_retake_dialog_suggests_rule_targets(qapp) -> None:
     payload = dialog.values()
     assert payload["failed_period"] == "Winter"
     assert payload["failed_year"] == 2026
-    assert payload["target_period"] == "Winter"
+    assert payload["target_period"] == "September"
     assert payload["target_year"] == 2027
     labels = [button.text() for button in dialog._retake_buttons]
-    assert labels == ["September 2026", "Winter 2027"]
+    assert labels == ["September 2027", "Winter 2027"]
     assert "retake rule" in dialog.target_hint.text()
     dialog._retake_buttons[0].click()
     qapp.processEvents()
     chosen = dialog.values()
     assert chosen["target_period"] == "September"
-    assert chosen["target_year"] == 2026
+    assert chosen["target_year"] == 2027
     dialog.close()
 
 
@@ -191,7 +215,7 @@ def test_new_course_semester_suggests_target(qapp) -> None:
     dialog = CourseDialog(today=date(2026, 12, 24))
     payload = dialog.values()
     assert payload["target_period"] == "Winter"
-    assert payload["target_year"] == 2027
+    assert payload["target_year"] == 2026
     assert "today's date" in dialog.target_hint.text()
     dialog.semester_combo.setCurrentIndex(dialog.semester_combo.findData(6))
     qapp.processEvents()

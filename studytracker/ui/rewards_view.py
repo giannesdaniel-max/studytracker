@@ -39,7 +39,8 @@ class RewardCard(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Card")
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        self.setMinimumHeight(110)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(6)
@@ -112,6 +113,7 @@ class RewardsScreen(QWidget):
         root.setContentsMargins(18, 16, 18, 16)
         root.addWidget(section_title("Rewards"))
         self.summary = muted_label("")
+        self.summary.setWordWrap(True)
         root.addWidget(self.summary)
 
         scroll = QScrollArea()
@@ -124,6 +126,7 @@ class RewardsScreen(QWidget):
         scroll.setWidget(self.host)
         root.addWidget(scroll, 1)
         self._cards: list[RewardCard] = []
+        self._columns = 0
 
     def refresh(self) -> None:
         states, _ = evaluate_rewards(self.db, persist=True)
@@ -133,6 +136,8 @@ class RewardsScreen(QWidget):
             item = self.host_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
         self._cards.clear()
 
@@ -153,12 +158,15 @@ class RewardsScreen(QWidget):
             grid = QGridLayout(grid_host)
             grid.setContentsMargins(0, 4, 0, 8)
             grid.setSpacing(12)
-            for col in range(3):
+            host_width = max(self.width(), 1)
+            columns = 1 if host_width < 720 else 3 if host_width >= 1200 else 2
+            self._columns = columns
+            for col in range(columns):
                 grid.setColumnStretch(col, 1)
             for index, state in enumerate(section_states):
                 card = RewardCard()
                 card.apply_state(state)
-                grid.addWidget(card, index // 3, index % 3)
+                grid.addWidget(card, index // columns, index % columns)
                 self._cards.append(card)
             self.host_layout.addWidget(grid_host)
         self.host_layout.addStretch()
@@ -177,7 +185,7 @@ class NextRewardsPanel(QFrame):
         root.setSpacing(8)
         root.addWidget(muted_label("Next rewards"))
         self.row = QHBoxLayout()
-        self.row.setSpacing(16)
+        self.row.setSpacing(12)
         self._slots: list[tuple[QLabel, QProgressBar, QLabel]] = []
         for _ in range(3):
             host = QWidget()
@@ -218,6 +226,7 @@ class NextRewardsPanel(QFrame):
             state = upcoming[index]
             title.setText(state.title)
             bar.setValue(int(progress_ratio(state) * 100))
+            remain.setWordWrap(True)
             remain.setText(
                 f"{format_progress_label(state).split(' · ')[0]} · {format_remaining_label(state)}"
             )

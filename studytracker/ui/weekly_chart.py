@@ -28,7 +28,7 @@ class WeeklyBarChart(QWidget):
         self.setMinimumHeight(132)
         self.setMaximumHeight(140)
         self.setFixedHeight(136)
-        self.setMinimumWidth(280)
+        self.setMinimumWidth(160)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)
 

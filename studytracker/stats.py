@@ -9,6 +9,7 @@ from typing import Any
 from studytracker.database import Database
 from studytracker.effort import daily_effort, session_effort, shade_level
 from studytracker.models import DayCourseShare, DaySummary, Session
+from studytracker.sittings import period_for_date
 from studytracker.study_days import study_days_from_sessions
 from studytracker.timeutil import parse_iso_date
 
@@ -82,7 +83,8 @@ def comparison_windows(
     month_start, month_end_full = month_bounds(today)
     prev_week_start = week_start - timedelta(days=7)
     prev_month_start, prev_month_end_full = previous_month_bounds(today)
-    current_view = exam_year is None or int(exam_year) == today.year
+    _, current_year = period_for_date(today)
+    current_view = exam_year is None or int(exam_year) == current_year
 
     if current_view:
         week_end = today

@@ -79,9 +79,12 @@ def test_passed_groups_and_progress_label() -> None:
 
 def test_sitting_overdue_after_exam_month() -> None:
     assert is_sitting_overdue("September", 2026, date(2026, 12, 23))
-    assert not is_sitting_overdue("Winter", 2027, date(2026, 12, 23))
+    assert not is_sitting_overdue("Winter", 2026, date(2026, 12, 23))
+    assert not is_sitting_overdue("Winter", 2026, date(2027, 1, 15))
+    assert not is_sitting_overdue("Winter", 2026, date(2027, 2, 28))
+    assert is_sitting_overdue("Winter", 2026, date(2027, 3, 1))
     assert not is_sitting_overdue("September", 2026, date(2026, 9, 30))
-    assert is_sitting_overdue("Winter", 2026, date(2026, 3, 1))
+    assert is_sitting_overdue("Winter", 2025, date(2026, 3, 1))
 
 
 def test_plan_groups_from_database(db: Database) -> None:

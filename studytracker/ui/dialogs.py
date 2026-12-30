@@ -15,12 +15,14 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QTextEdit,
@@ -53,8 +55,8 @@ from studytracker.models import Course, Session
 from studytracker.sittings import (
     default_target_period_year,
     format_sitting,
+    period_for_date,
     retake_targets,
-    sitting_for_date,
     suggested_retake_target,
     suggested_target_from_semester,
 )
@@ -105,8 +107,8 @@ class CourseDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
-        self.setMinimumWidth(540)
-        self.resize(560, 640)
+        self.setMinimumSize(320, 280)
+        self.resize(560, 560)
         self._today = today or date.today()
         self._editing_existing = bool(name)
         self._loading = True
@@ -125,7 +127,13 @@ class CourseDialog(QDialog):
         except ValueError:
             self._color = next_palette_color(used_colors)
 
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        layout = QVBoxLayout(body)
         layout.setSpacing(8)
         form = QFormLayout()
         self.name_edit = QLineEdit()
@@ -308,7 +316,13 @@ class CourseDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addStretch(1)
-        layout.addWidget(buttons)
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
+        button_host = QWidget()
+        button_row = QHBoxLayout(button_host)
+        button_row.setContentsMargins(12, 8, 12, 12)
+        button_row.addWidget(buttons)
+        outer.addWidget(button_host)
 
         self.passed_period_combo.currentTextChanged.connect(self._on_passed_period_changed)
         self.passed_year_spin.valueChanged.connect(self._on_passed_year_changed)
@@ -487,7 +501,7 @@ class CourseDialog(QDialog):
         if self._passed_manual:
             return
         iso = _iso_from_qdate(self.passed_date_edit.date())
-        period, year = sitting_for_date(iso)
+        period, year = period_for_date(iso)
         self._set_passed_sitting(period, year)
         self._set_hint(
             self.passed_hint,
@@ -789,13 +803,22 @@ class SessionDialog(QDialog):
         self._period_manual = session is not None
         self.setWindowTitle("Edit session" if session else "Log Study")
         self.setModal(True)
+        self.setMinimumSize(320, 280)
         self.resize(560, 540)
 
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        body = QWidget()
+        layout = QVBoxLayout(body)
         heading = QLabel("Edit session" if session else "Log Study")
         heading.setObjectName("SectionTitle")
         layout.addWidget(heading)
-        layout.addWidget(muted_label("Times are entered in half-hour steps. Backdated entries are allowed."))
+        intro = muted_label("Times are entered in half-hour steps. Backdated entries are allowed.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
 
         form = QFormLayout()
         form.setVerticalSpacing(10)
@@ -844,18 +867,23 @@ class SessionDialog(QDialog):
         time_row.addStretch()
         form.addRow("Hours", time_row)
 
-        diff_row = QHBoxLayout()
+        diff_host = QWidget()
+        diff_row = QGridLayout(diff_host)
+        diff_row.setContentsMargins(0, 0, 0, 0)
+        diff_row.setHorizontalSpacing(6)
+        diff_row.setVerticalSpacing(6)
         self.diff_group = QButtonGroup(self)
         self.diff_group.setExclusive(True)
         self._diff_buttons: dict[int, QPushButton] = {}
-        for value, label in DIFFICULTY_LABELS.items():
+        for index, (value, label) in enumerate(DIFFICULTY_LABELS.items()):
             button = QPushButton(label)
             button.setObjectName("DifficultyButton")
             button.setCheckable(True)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             self.diff_group.addButton(button, value)
-            diff_row.addWidget(button)
+            diff_row.addWidget(button, index // 2, index % 2)
             self._diff_buttons[value] = button
-        form.addRow("Difficulty", diff_row)
+        form.addRow("Difficulty", diff_host)
 
         self.notes_edit = QTextEdit()
         self.notes_edit.setPlaceholderText(
@@ -865,8 +893,11 @@ class SessionDialog(QDialog):
         form.addRow("Notes", self.notes_edit)
         layout.addLayout(form)
         layout.addStretch()
+        scroll.setWidget(body)
+        outer.addWidget(scroll, 1)
 
         buttons = QHBoxLayout()
+        buttons.setContentsMargins(12, 8, 12, 12)
         buttons.addStretch()
         cancel = secondary_button("Cancel")
         save = primary_button("Save")
@@ -874,7 +905,7 @@ class SessionDialog(QDialog):
         save.clicked.connect(self._submit)
         buttons.addWidget(cancel)
         buttons.addWidget(save)
-        layout.addLayout(buttons)
+        outer.addLayout(buttons)
 
         self._apply_presets(session, preset_date, preset_period, preset_year)
         self.course_combo.currentIndexChanged.connect(self._on_course_changed)
@@ -927,7 +958,7 @@ class SessionDialog(QDialog):
             self.year_spin.setValue(int(preset_year))
             self._period_manual = True
         else:
-            inferred_period, inferred_year = sitting_for_date(self._study_date())
+            inferred_period, inferred_year = period_for_date(self._study_date())
             self.period_combo.setCurrentText(inferred_period)
             self.year_spin.setValue(inferred_year)
         self.start_combo.setCurrentText("09:00")
@@ -941,15 +972,7 @@ class SessionDialog(QDialog):
         return self.db.get_course(int(course_id))
 
     def _inferred_sitting(self) -> tuple[str, int, str]:
-        course = self._selected_course()
-        if (
-            course is not None
-            and not is_course_passed(course.status)
-            and course.target_period
-            and course.target_year is not None
-        ):
-            return course.target_period, int(course.target_year), "the course target sitting"
-        period, year = sitting_for_date(self._study_date())
+        period, year = period_for_date(self._study_date())
         return period, year, "the study date"
 
     def _apply_inferred_sitting(self) -> None:
@@ -965,7 +988,7 @@ class SessionDialog(QDialog):
         period, year, source = self._inferred_sitting()
         current = (self.period_combo.currentText(), int(self.year_spin.value()))
         inferred = (period, year)
-        date_period, date_year = sitting_for_date(self._study_date())
+        date_period, date_year = period_for_date(self._study_date())
         if not self._period_manual and current == inferred:
             text = f"Filled automatically from {source} ({format_sitting(period, year)})."
         elif current != inferred:
@@ -975,8 +998,18 @@ class SessionDialog(QDialog):
             )
         else:
             text = ""
-        if current != (date_period, date_year) and source == "the course target sitting":
-            extra = f" The study date usually belongs to {format_sitting(date_period, date_year)}."
+        course = self._selected_course()
+        if (
+            course is not None
+            and not is_course_passed(course.status)
+            and course.target_period
+            and course.target_year is not None
+            and (course.target_period, int(course.target_year)) != (date_period, date_year)
+        ):
+            extra = (
+                f" The course target sitting is "
+                f"{format_sitting(course.target_period, course.target_year)}."
+            )
             text = (text + extra).strip()
         self.period_hint.setText(text)
         self.period_hint.setVisible(bool(text))

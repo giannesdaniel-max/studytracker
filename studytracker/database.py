@@ -25,6 +25,7 @@ from studytracker.constants import (
 )
 from studytracker.models import Course, Session
 from studytracker.paths import default_db_path
+from studytracker.sittings import period_for_date
 from studytracker.timeutil import duration_hours, minutes_from_midnight, now_iso, parse_iso_date
 
 SCHEMA = """
@@ -149,6 +150,7 @@ class Database:
         self._migrate_legacy_locale()
         self._migrate_course_pass_status()
         self._migrate_course_semester()
+        self._migrate_winter_exam_year()
         self._conn.commit()
 
     def close(self) -> None:
@@ -346,6 +348,28 @@ class Database:
             self._conn.execute(
                 "ALTER TABLE courses ADD COLUMN semester INTEGER "
                 "CHECK (semester IS NULL OR (semester BETWEEN 1 AND 10))"
+            )
+
+    def _migrate_winter_exam_year(self) -> None:
+        """Align Winter session years with the academic-year convention.
+
+        Older Log dialog defaults copied the course target year, so a December
+        session could be stored as Winter 2027 while the rest of that sitting
+        was Winter 2026. When a Winter row is off by one from
+        ``period_for_date(study_date)``, rewrite only that year. The update is
+        idempotent and leaves Spring, September, and already-correct rows alone.
+        """
+        rows = self._conn.execute(
+            "SELECT id, exam_year, study_date FROM sessions WHERE exam_period = 'Winter'"
+        ).fetchall()
+        for row in rows:
+            _period, expected_year = period_for_date(row["study_date"])
+            stored_year = int(row["exam_year"])
+            if abs(stored_year - expected_year) != 1:
+                continue
+            self._conn.execute(
+                "UPDATE sessions SET exam_year = ? WHERE id = ?",
+                (expected_year, row["id"]),
             )
 
     def _rebuild_course_pass_schema(self) -> None:

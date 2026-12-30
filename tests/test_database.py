@@ -395,3 +395,37 @@ def test_semester_column_migrates_without_losing_rows(tmp_path: Path) -> None:
     assert reopened.get_course_by_name("Thermodynamics").semester == 4
     reopened.close()
 
+
+def test_winter_exam_year_migration_is_idempotent(tmp_path: Path) -> None:
+    path = tmp_path / "winter-year.db"
+    db = Database(path)
+    course = db.add_course("Thermodynamics", "#8F3D4C")
+    db.add_session(course.id, "Winter", 2026, "2026-10-06", "09:00", "11:00", 2)
+    db.add_session(course.id, "Winter", 2027, "2026-12-30", "09:00", "11:00", 2)
+    db.add_session(course.id, "Winter", 2027, "2027-01-15", "09:00", "11:00", 2)
+    db.add_session(course.id, "Winter", 2027, "2027-02-10", "09:00", "11:00", 2)
+    db.add_session(course.id, "Winter", 2027, "2026-09-29", "09:00", "11:00", 2)
+    db.add_session(course.id, "Spring", 2026, "2026-05-12", "09:00", "11:00", 2)
+    db.close()
+
+    migrated = Database(path)
+    years = {
+        (session.study_date, session.exam_period): session.exam_year
+        for session in migrated.list_sessions()
+    }
+    assert years[("2026-10-06", "Winter")] == 2026
+    assert years[("2026-12-30", "Winter")] == 2026
+    assert years[("2027-01-15", "Winter")] == 2026
+    assert years[("2027-02-10", "Winter")] == 2026
+    assert years[("2026-09-29", "Winter")] == 2026
+    assert years[("2026-05-12", "Spring")] == 2026
+    migrated.close()
+
+    again = Database(path)
+    years_again = {
+        (session.study_date, session.exam_period): session.exam_year
+        for session in again.list_sessions()
+    }
+    assert years_again == years
+    again.close()
+

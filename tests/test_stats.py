@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from studytracker.database import Database
-from studytracker.stats import daily_totals_for_date, overview_stats, percent_change
+from studytracker.stats import comparison_windows, daily_totals_for_date, overview_stats, percent_change
 
 
 def test_percent_change_math() -> None:
@@ -99,3 +99,10 @@ def test_past_year_uses_full_period_comparison(db: Database) -> None:
     # but those 2026 rows are excluded by the exam_year filter.
     assert past["hours_this_week"] == 0.0
     assert past["total_hours"] == 3.0
+
+
+def test_january_rollover_keeps_winter_academic_year_as_current_view() -> None:
+    windows = comparison_windows(date(2027, 1, 15), exam_year=2026)
+    assert windows["week_end"] == date(2027, 1, 15)
+    past = comparison_windows(date(2027, 1, 15), exam_year=2025)
+    assert past["week_end"] != date(2027, 1, 15)

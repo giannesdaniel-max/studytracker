@@ -34,7 +34,8 @@ class DayBreakdownPanel(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Panel")
-        self.setMinimumHeight(280)
+        self.setMinimumHeight(180)
+        self.setMinimumWidth(200)
         self._date: str | None = None
         root = QVBoxLayout(self)
         root.setContentsMargins(14, 14, 14, 14)

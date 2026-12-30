@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QWidget
 
@@ -33,6 +33,8 @@ class ContributionHeatmap(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._year = date.today().year
+        self._range_start = date(self._year, 1, 1)
+        self._range_end = date(self._year, 12, 31)
         self._summaries: dict[str, DaySummary] = {}
         self._selected: str | None = None
         self._hover: str | None = None
@@ -42,13 +44,20 @@ class ContributionHeatmap(QWidget):
         self._top = 26
         self._cells: dict[str, QRectF] = {}
         self.setMouseTracking(True)
-        self.setMinimumWidth(780)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(240)
+        self.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.Fixed)
         self._apply_fixed_height()
 
     def set_year(self, year: int) -> None:
-        self._year = int(year)
+        self.set_range(date(int(year), 1, 1), date(int(year), 12, 31))
+
+    def set_range(self, start: date, end: date) -> None:
+        self._range_start = start
+        self._range_end = end
+        self._year = start.year
         self._rebuild_geometry()
+        weeks = self._week_count()
+        self.setMinimumWidth(self._left + weeks * 14 + 16)
         self.update()
 
     def set_summaries(self, summaries: dict[str, DaySummary]) -> None:
@@ -70,12 +79,11 @@ class ContributionHeatmap(QWidget):
 
     def _week_count(self) -> int:
         start = self._grid_start()
-        end = date(self._year, 12, 31)
+        end = self._range_end
         return ((end - start).days // 7) + 1
 
     def _grid_start(self) -> date:
-        jan1 = date(self._year, 1, 1)
-        return jan1 - timedelta(days=jan1.weekday())
+        return self._range_start - timedelta(days=self._range_start.weekday())
 
     def _apply_fixed_height(self) -> None:
         needed_h = self._top + 7 * (self._cell + self._gap) + 10
@@ -93,11 +101,11 @@ class ContributionHeatmap(QWidget):
         available_w = max(self.width() - self._left - 16, weeks * 14)
         step_w = available_w / max(weeks, 1)
         step = max(14, min(22, step_w))
-        self._cell = max(12, int(step - self._gap))
+        self._cell = max(11, int(step - self._gap))
         for week in range(weeks):
             for weekday in range(7):
                 day = start + timedelta(days=week * 7 + weekday)
-                if day.year != self._year:
+                if day < self._range_start or day > self._range_end:
                     continue
                 x = self._left + week * (self._cell + self._gap)
                 y = self._top + weekday * (self._cell + self._gap)
@@ -141,8 +149,8 @@ class ContributionHeatmap(QWidget):
         weeks = self._week_count()
         for week in range(weeks):
             day = start + timedelta(days=week * 7)
-            probe = day if day.year == self._year else date(self._year, 1, 1)
-            if probe.month != last_month and (day.year == self._year or week == 0):
+            probe = day if self._range_start <= day <= self._range_end else self._range_start
+            if probe.month != last_month and (self._range_start <= day <= self._range_end or week == 0):
                 x = self._left + week * (self._cell + self._gap)
                 painter.drawText(int(x), 16, MONTH_LABELS_SHORT[probe.month - 1])
                 last_month = probe.month
@@ -236,11 +244,11 @@ class HeatmapLegend(QWidget):
         super().__init__(parent)
         self._base_color = base_color
         self.setFixedHeight(22)
-        self.setMinimumWidth(280 if base_color is None else 220)
+        self.setMinimumWidth(220 if base_color is None else 160)
 
     def set_base_color(self, base_color: str | None) -> None:
         self._base_color = base_color
-        self.setMinimumWidth(280 if base_color is None else 220)
+        self.setMinimumWidth(220 if base_color is None else 160)
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -312,6 +320,7 @@ class CourseHoursLegend(QWidget):
         self._layout = FlowLayout(self, margin=0, hspacing=16, vspacing=8)
         self._layout.setContentsMargins(0, 6, 0, 0)
         self.setLayout(self._layout)
+        self.setMinimumWidth(0)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
 
     def hasHeightForWidth(self) -> bool:  # noqa: N802
@@ -329,9 +338,31 @@ class CourseHoursLegend(QWidget):
             item = self._layout.takeAt(0)
             widget = item.widget() if item is not None else None
             if widget is not None:
+                widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
         for course_id, name, color, hours in rows:
             chip = CourseLegendItem(course_id, name, color, hours)
             chip.clicked.connect(self.courseClicked.emit)
             self._layout.addWidget(chip)
+        self.relayout()
         self.updateGeometry()
+        QTimer.singleShot(0, self.relayout)
+
+    def relayout(self) -> None:
+        rect = self.contentsRect()
+        if rect.width() <= 0:
+            rect.setWidth(max(self.width(), 320))
+            rect.setHeight(max(self.height(), 24))
+        self._layout.setGeometry(rect)
+        needed = self._layout.heightForWidth(max(rect.width(), 1))
+        if needed > 0:
+            self.setMinimumHeight(needed)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.relayout()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self.relayout()

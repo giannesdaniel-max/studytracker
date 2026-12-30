@@ -82,6 +82,7 @@ class PlanScreen(QWidget):
         hint = muted_label(
             "Double-click a course to open its history page. Use Edit to record a pass, target sitting, or status."
         )
+        hint.setWordWrap(True)
         root.addWidget(hint)
 
     def set_today(self, today: date | None) -> None:
@@ -145,11 +146,11 @@ class PlanScreen(QWidget):
             title.setProperty("tone", "negative")
         layout.addWidget(title)
         if group.get("overdue") and not passed:
-            layout.addWidget(
-                muted_label(
-                    "This sitting has ended. Record a retake to keep Not passed in and the next target in step. Nothing is changed until you save."
-                )
+            overdue_note = muted_label(
+                "This sitting has ended. Record a retake to keep Not passed in and the next target in step. Nothing is changed until you save."
             )
+            overdue_note.setWordWrap(True)
+            layout.addWidget(overdue_note)
 
         table = QTableWidget(0, 5)
         table.setHorizontalHeaderLabels(
@@ -160,7 +161,8 @@ class PlanScreen(QWidget):
         table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         table.setAlternatingRowColors(True)
         table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         header = table.horizontalHeader()
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
